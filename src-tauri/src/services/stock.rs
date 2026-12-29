@@ -16,9 +16,15 @@ pub async fn apply_movement(
     conn: &mut SqliteConnection,
     req: &CreateMovementRequest,
 ) -> Result<f64, String> {
-    let table = match req.item_type.as_str() {
-        "material" => "materials",
-        "product" => "products",
+    let (select_stock, update_stock) = match req.item_type.as_str() {
+        "material" => (
+            "SELECT current_stock FROM materials WHERE id = ? AND deleted_at IS NULL",
+            "UPDATE materials SET current_stock = ? WHERE id = ?",
+        ),
+        "product" => (
+            "SELECT CAST(current_stock AS REAL) FROM products WHERE id = ? AND deleted_at IS NULL",
+            "UPDATE products SET current_stock = ? WHERE id = ?",
+        ),
         _ => return Err("不明的項目類型".to_string()),
     };
 
@@ -26,18 +32,16 @@ pub async fn apply_movement(
     if !amount.is_finite() || amount < 0.0 {
         return Err("數量不可為負數".to_string());
     }
-    if table == "products" && amount.fract() != 0.0 {
+    if req.item_type == "product" && amount.fract() != 0.0 {
         return Err("產品數量必須是整數".to_string());
     }
 
-    let old_stock: f64 = sqlx::query_scalar(&format!(
-        "SELECT CAST(current_stock AS REAL) FROM {table} WHERE id = ? AND deleted_at IS NULL"
-    ))
-    .bind(req.item_id)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(|e| e.to_string())?
-    .ok_or("查無此項目，可能已被刪除")?;
+    let old_stock: f64 = sqlx::query_scalar(select_stock)
+        .bind(req.item_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("查無此項目，可能已被刪除")?;
 
     let new_stock = match req.action_type.as_str() {
         "in" | "out" if amount == 0.0 => return Err("數量必須大於 0".to_string()),
@@ -67,14 +71,12 @@ pub async fn apply_movement(
     .await
     .map_err(|e| e.to_string())?;
 
-    sqlx::query(&format!(
-        "UPDATE {table} SET current_stock = ? WHERE id = ?"
-    ))
-    .bind(new_stock)
-    .bind(req.item_id)
-    .execute(&mut *conn)
-    .await
-    .map_err(|e| e.to_string())?;
+    sqlx::query(update_stock)
+        .bind(new_stock)
+        .bind(req.item_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
 
     Ok(new_stock)
 }

@@ -62,7 +62,7 @@ async fn run_migration(
     pool: &SqlitePool,
     version: i64,
     name: &str,
-    sql: &str,
+    sql: &'static str,
 ) -> Result<(), String> {
     // Check if this migration has already been applied
     let applied: bool =

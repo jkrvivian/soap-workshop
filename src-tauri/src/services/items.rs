@@ -9,7 +9,7 @@ use crate::services::stock::apply_movement;
 
 /// The one definition of "out of stock" and "low stock", for both item types.
 macro_rules! select_items {
-    ($table:literal) => {
+    ($table:literal, $filter:literal) => {
         concat!(
             "SELECT *, CASE
                 WHEN current_stock <= 0 THEN 'out'
@@ -17,13 +17,14 @@ macro_rules! select_items {
                 ELSE 'ok'
              END AS stock_status
              FROM ",
-            $table
+            $table,
+            $filter
         )
     };
 }
 
-pub const SELECT_MATERIALS: &str = select_items!("materials");
-pub const SELECT_PRODUCTS: &str = select_items!("products");
+pub const SELECT_MATERIALS: &str = select_items!("materials", "");
+pub const SELECT_PRODUCTS: &str = select_items!("products", "");
 
 fn check_name(name: &str) -> Result<&str, String> {
     match name.trim() {
@@ -55,14 +56,14 @@ fn opening_stock(item_type: &str, item_id: i64, amount: f64) -> CreateMovementRe
 }
 
 pub async fn list_materials(pool: &SqlitePool) -> Result<Vec<Material>, String> {
-    sqlx::query_as(&format!("{SELECT_MATERIALS} WHERE deleted_at IS NULL"))
+    sqlx::query_as(select_items!("materials", " WHERE deleted_at IS NULL"))
         .fetch_all(pool)
         .await
         .map_err(|e| e.to_string())
 }
 
 pub async fn list_products(pool: &SqlitePool) -> Result<Vec<Product>, String> {
-    sqlx::query_as(&format!("{SELECT_PRODUCTS} WHERE deleted_at IS NULL"))
+    sqlx::query_as(select_items!("products", " WHERE deleted_at IS NULL"))
         .fetch_all(pool)
         .await
         .map_err(|e| e.to_string())
@@ -182,7 +183,7 @@ pub async fn remove_product(pool: &SqlitePool, id: i64) -> Result<(), String> {
     soft_delete(pool, "UPDATE products SET deleted_at = ? WHERE id = ?", id).await
 }
 
-async fn soft_delete(pool: &SqlitePool, sql: &str, id: i64) -> Result<(), String> {
+async fn soft_delete(pool: &SqlitePool, sql: &'static str, id: i64) -> Result<(), String> {
     sqlx::query(sql)
         .bind(chrono::Utc::now().to_rfc3339())
         .bind(id)
