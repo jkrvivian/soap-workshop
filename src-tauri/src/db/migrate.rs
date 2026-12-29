@@ -1,7 +1,7 @@
 use sqlx::{SqlitePool, Transaction};
 
 /// Update this when adding a migration. Newer backups are refused on restore.
-pub const LATEST_VERSION: i64 = 5;
+pub const LATEST_VERSION: i64 = 6;
 
 /// The newest applied migration, or `None` for a new database.
 pub async fn applied_version(pool: &SqlitePool) -> Result<Option<i64>, String> {
@@ -65,6 +65,13 @@ pub async fn migrate(pool: &SqlitePool) -> Result<(), String> {
         5,
         "005_add_customers_and_orders",
         include_str!("migrations/005_add_customers_and_orders.sql"),
+    )
+    .await?;
+    run_migration(
+        pool,
+        6,
+        "006_add_costs_and_lots",
+        include_str!("migrations/006_add_costs_and_lots.sql"),
     )
     .await?;
 

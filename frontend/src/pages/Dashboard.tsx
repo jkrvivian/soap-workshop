@@ -9,17 +9,20 @@ import {
   ArrowUpRight,
   ChevronRight,
   Beaker,
+  CalendarClock,
   Factory,
   ShoppingBag,
   Wallet,
 } from "lucide-react";
 
 import { api } from "../api";
+import { ExpiryLabel, isExpiring } from "../components/ExpiryLabel";
 import { CuringBar } from "../components/CuringBar";
 import { primaryButton } from "../components/ui";
 import {
   BackupStatus,
   Batch,
+  Lot,
   Order,
   Movement,
   Material,
@@ -36,6 +39,7 @@ export default function Dashboard() {
   const [recentMovements, setRecentMovements] = useState<Movement[]>([]);
 
   const [orders, setOrders] = useState<Order[]>([]);
+  const [lots, setLots] = useState<Lot[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [backupWarning, setBackupWarning] = useState<string | null>(null);
 
@@ -51,6 +55,7 @@ export default function Dashboard() {
       const movements = await invoke<Movement[]>("list_recent_movements");
       setRecentMovements(movements);
       setBatches(await api.listBatches());
+      setLots(await api.listLots());
       setOrders(await api.listOrders());
       const backup = await invoke<BackupStatus>("get_backup_status");
       setBackupWarning(backup.warning);
@@ -75,6 +80,8 @@ export default function Dashboard() {
     .filter((o) => o.status === "delivered" && o.balance > 0)
     .sort((a, b) => a.delivered_on!.localeCompare(b.delivered_on!));
   const owed = unpaid.reduce((sum, o) => sum + o.balance, 0);
+
+  const expiring = lots.filter((l) => isExpiring(l.expires_on));
 
   const lowStockItems = [
     ...materials.map((item) => ({ item, key: `material-${item.id}` })),
@@ -234,6 +241,33 @@ export default function Dashboard() {
                   </span>
                   <span className="w-64">
                     <CuringBar batch={b} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {expiring.length > 0 && (
+          <section className="lg:col-span-2 space-y-4">
+            <div className="flex items-center justify-between px-2">
+              <h2 className="text-lg font-bold text-soap-stone flex items-center gap-2">
+                <CalendarClock className="text-orange-600" size={20} />{" "}
+                即將到期的原料
+              </h2>
+              <button
+                onClick={() => navigate("/materials")}
+                className="text-xs font-bold text-soap-wood hover:underline flex items-center"
+              >
+                前往處理 <ChevronRight size={14} />
+              </button>
+            </div>
+            <ul className="bg-white rounded-2xl shadow-sm border border-stone-200 divide-y divide-stone-100">
+              {expiring.map((l) => (
+                <li key={l.id} className="p-4 flex gap-4">
+                  <span className="font-bold flex-1">{l.material_name}</span>
+                  <ExpiryLabel expiresOn={l.expires_on} />
+                  <span className="w-28 text-right">
+                    {formatQty(l.qty_remaining, l.unit)}
                   </span>
                 </li>
               ))}

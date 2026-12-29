@@ -1,5 +1,5 @@
 import { Movement, MOVEMENT_REASONS } from "../types/type";
-import { formatQty } from "../utils/format";
+import { formatMoney, formatQty } from "../utils/format";
 import { ArrowDownCircle, ArrowUpCircle, RefreshCw, Undo2 } from "lucide-react";
 
 export default function MovementRow({
@@ -18,17 +18,17 @@ export default function MovementRow({
       </td>
       <td className="px-6 py-4">
         {m.action_type === "in" && (
-          <span className="flex items-center gap-1 text-green-600 bg-green-50 px-2 py-0.5 rounded-md w-fit text-xs border border-green-100">
+          <span className="flex items-center gap-1 text-green-600 bg-green-50 px-2 py-0.5 rounded-md w-fit whitespace-nowrap text-xs border border-green-100">
             <ArrowUpCircle size={12} /> 入庫
           </span>
         )}
         {m.action_type === "out" && (
-          <span className="flex items-center gap-1 text-red-600 bg-red-50 px-2 py-0.5 rounded-md w-fit text-xs border border-red-100">
+          <span className="flex items-center gap-1 text-red-600 bg-red-50 px-2 py-0.5 rounded-md w-fit whitespace-nowrap text-xs border border-red-100">
             <ArrowDownCircle size={12} /> 出庫
           </span>
         )}
         {m.action_type === "adj" && (
-          <span className="flex items-center gap-1 text-soap-wood bg-stone-100 px-2 py-0.5 rounded-md w-fit text-xs border border-stone-200">
+          <span className="flex items-center gap-1 text-soap-wood bg-stone-100 px-2 py-0.5 rounded-md w-fit whitespace-nowrap text-xs border border-stone-200">
             <RefreshCw size={12} /> 校準
           </span>
         )}
@@ -54,6 +54,9 @@ export default function MovementRow({
           m.reason && MOVEMENT_REASONS[m.reason],
           m.batch_no,
           m.order_id && `訂單 #${m.order_id}`,
+          m.supplier_name,
+          m.total_cost !== null && formatMoney(m.total_cost),
+          m.is_undone && "已復原",
           m.note,
         ]
           .filter(Boolean)

@@ -4,6 +4,7 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::models::movement::{Movement, NewMovement};
+use crate::services::lots;
 
 const REASONS: [&str; 8] = [
     "opening",
@@ -50,6 +51,21 @@ pub async fn apply_movement(
         return Err("產品數量必須是整數".to_string());
     }
 
+    if let Some(purchase) = req.purchase {
+        if req.item_type != "material" || req.action_type != "in" {
+            return Err("只有原料入庫可以記錄進貨資料".to_string());
+        }
+        if purchase.total_cost.is_some_and(|c| c < 0) {
+            return Err("進貨金額不可為負數".to_string());
+        }
+        if purchase
+            .expires_on
+            .is_some_and(|d| d < purchase.received_on)
+        {
+            return Err("有效期限不可早於進貨日期".to_string());
+        }
+    }
+
     let (name, old_stock): (String, f64) = sqlx::query_as(select_stock)
         .bind(req.item_id)
         .bind(req.reverses_log_id.is_some()) // undoing works on deleted items too
@@ -71,11 +87,11 @@ pub async fn apply_movement(
         ));
     }
 
-    sqlx::query(
+    let log_id = sqlx::query(
         "INSERT INTO inventory_logs
          (item_id, item_type, action_type, change_amount, old_stock, new_stock,
-          reason, batch_id, order_id, reverses_log_id, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          reason, batch_id, order_id, reverses_log_id, supplier_id, total_cost, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(req.item_id)
     .bind(req.item_type)
@@ -87,11 +103,14 @@ pub async fn apply_movement(
     .bind(req.batch_id)
     .bind(req.order_id)
     .bind(req.reverses_log_id)
+    .bind(req.purchase.and_then(|p| p.supplier_id))
+    .bind(req.purchase.and_then(|p| p.total_cost))
     .bind(req.note.map(str::trim).filter(|n| !n.is_empty()))
     .bind(chrono::Utc::now().to_rfc3339())
     .execute(&mut *conn)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())?
+    .last_insert_rowid();
 
     sqlx::query(update_stock)
         .bind(new_stock)
@@ -100,6 +119,9 @@ pub async fn apply_movement(
         .await
         .map_err(|e| e.to_string())?;
 
+    if req.item_type == "material" {
+        lots::track(conn, req, log_id, old_stock, new_stock).await?;
+    }
     Ok(new_stock)
 }
 
@@ -161,9 +183,10 @@ pub async fn list_movements(
     limit: Option<i64>,
 ) -> Result<Vec<Movement>, String> {
     sqlx::query_as(
-        "SELECT il.*, b.batch_no,
+        "SELECT il.*, b.batch_no, s.name AS supplier_name,
             COALESCE(m.name, p.name) AS item_name,
             COALESCE(m.unit, p.unit) AS item_unit,
+            EXISTS (SELECT 1 FROM inventory_logs r WHERE r.reverses_log_id = il.id) AS is_undone,
             il.batch_id IS NULL AND il.order_id IS NULL AND il.reverses_log_id IS NULL
                 AND il.new_stock != il.old_stock
                 AND NOT EXISTS (SELECT 1 FROM inventory_logs r WHERE r.reverses_log_id = il.id)
@@ -172,6 +195,7 @@ pub async fn list_movements(
          LEFT JOIN materials m ON il.item_type = 'material' AND il.item_id = m.id
          LEFT JOIN products p ON il.item_type = 'product' AND il.item_id = p.id
          LEFT JOIN production_batches b ON b.id = il.batch_id
+         LEFT JOIN suppliers s ON s.id = il.supplier_id
          ORDER BY il.id DESC
          LIMIT ?",
     )
@@ -198,6 +222,7 @@ mod tests {
             change_amount: amount,
             reason: None,
             note: None,
+            purchase: None,
         }
     }
 

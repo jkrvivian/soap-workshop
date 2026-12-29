@@ -16,7 +16,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Recipe>, String> {
     .await
     .map_err(|e| e.to_string())?;
     let items: Vec<RecipeItem> = sqlx::query_as(
-        "SELECT i.*, m.name AS material_name, m.category, m.unit, m.current_stock
+        "SELECT i.*, m.name AS material_name, m.category, m.unit, m.current_stock, m.avg_unit_cost
          FROM recipe_items i
          JOIN materials m ON m.id = i.material_id
          JOIN recipes r ON r.id = i.recipe_id

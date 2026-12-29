@@ -12,6 +12,7 @@ import Recipes from './src/pages/Recipes.tsx';
 import Batches from './src/pages/Batches.tsx';
 import Orders from './src/pages/Orders.tsx';
 import Customers from './src/pages/Customers.tsx';
+import Suppliers from './src/pages/Suppliers.tsx';
 import Dashboard from './src/pages/Dashboard.tsx';
 
 function App() {
@@ -27,6 +28,7 @@ function App() {
           <Route path="batches" element={<Batches />} />
           <Route path="orders" element={<Orders />} />
           <Route path="customers" element={<Customers />} />
+          <Route path="suppliers" element={<Suppliers />} />
           <Route path="settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

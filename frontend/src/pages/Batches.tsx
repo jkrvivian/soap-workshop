@@ -15,7 +15,7 @@ import {
   secondaryButton,
 } from "../components/ui";
 import { Batch, BATCH_STATUS, Ingredient, Recipe, Stage } from "../types/type";
-import { formatQty, today } from "../utils/format";
+import { formatMoney, formatQty, formatUnitCost, today } from "../utils/format";
 import { Need, scale, shortages } from "../utils/production";
 import { useSave } from "../utils/useSave";
 import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
@@ -251,6 +251,13 @@ function BatchRow({
             </li>
           ))}
         </ul>
+        {b.started_on && (
+          <p>
+            {b.cost > 0
+              ? `原料成本 ${formatMoney(b.cost)}，每${b.product_unit} ${formatUnitCost(b.cost / (b.actual_qty ?? b.planned_qty))}${b.actual_qty === null ? "（預估）" : ""}${b.is_cost_complete ? "" : "（部分原料沒有進貨金額）"}`
+              : "原料沒有進貨金額，無法計算成本"}
+          </p>
+        )}
         {b.note && <p className="whitespace-pre-wrap">{b.note}</p>}
       </div>
     </details>

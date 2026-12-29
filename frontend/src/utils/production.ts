@@ -54,3 +54,16 @@ export const scale = (quantity: number, factor: number, unit: string) =>
   COUNTED.includes(unit)
     ? Math.ceil(round(quantity * factor))
     : round(quantity * factor);
+
+/** Known material cost, and whether every material had one. */
+export function batchCost(
+  items: { quantity: number; avg_unit_cost: number | null }[],
+) {
+  return {
+    cost: items.reduce(
+      (sum, i) => sum + i.quantity * (i.avg_unit_cost ?? 0),
+      0,
+    ),
+    isComplete: items.every((i) => i.avg_unit_cost !== null),
+  };
+}

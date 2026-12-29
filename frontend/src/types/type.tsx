@@ -9,6 +9,8 @@ export interface Material {
   current_stock: number;
   low_stock_alert: number | null;
   stock_status: StockStatus;
+  /** NT$ per unit. Empty until a purchase has a cost. */
+  avg_unit_cost: number | null;
   note: string | null;
   created_at: string;
 }
@@ -39,6 +41,10 @@ export interface Movement {
   reason: MovementReason | null;
   batch_no: string | null;
   order_id: number | null;
+  supplier_id: number | null;
+  supplier_name: string | null;
+  total_cost: number | null;
+  is_undone: boolean;
   can_undo: boolean;
   note: string | null;
   created_at: string;
@@ -74,6 +80,13 @@ export const MOVEMENT_REASONS = {
 } as const;
 export type MovementReason = keyof typeof MOVEMENT_REASONS;
 
+export interface Purchase {
+  supplier_id: number | null;
+  total_cost: number | null;
+  received_on: string;
+  expires_on: string | null;
+}
+
 export interface NewMovement {
   item_id: number;
   item_type: "material" | "product";
@@ -81,6 +94,7 @@ export interface NewMovement {
   action_type: MovementActionType;
   reason: MovementReason;
   note: string | null;
+  purchase: Purchase | null;
 }
 
 export type ViewMode = "list" | "add" | "edit" | "movement";
@@ -115,6 +129,7 @@ export interface RecipeItem extends Ingredient {
   category: string;
   unit: string;
   current_stock: number;
+  avg_unit_cost: number | null;
 }
 
 export interface Recipe {
@@ -172,6 +187,9 @@ export interface Batch {
   ready_on: string | null;
   end_reason: string | null;
   note: string | null;
+  /** Known material cost so far. */
+  cost: number;
+  is_cost_complete: boolean;
   items: BatchItem[];
 }
 
@@ -248,4 +266,40 @@ export interface Order {
     method: string | null;
     note: string | null;
   }[];
+}
+
+export interface NewSupplier {
+  name: string;
+  contact: string | null;
+  phone: string | null;
+  email: string | null;
+  note: string | null;
+}
+
+export interface Supplier extends NewSupplier {
+  id: number;
+  archived_at: string | null;
+}
+
+/** What is left of one purchase. */
+export interface Lot {
+  id: number;
+  material_id: number;
+  material_name: string;
+  unit: string;
+  supplier_name: string | null;
+  received_on: string;
+  expires_on: string | null;
+  qty_received: number;
+  qty_remaining: number;
+  total_cost: number | null;
+}
+
+export interface DeletedItem {
+  item_type: "material" | "product";
+  id: number;
+  name: string;
+  unit: string;
+  current_stock: number;
+  deleted_at: string;
 }

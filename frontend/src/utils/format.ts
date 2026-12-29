@@ -6,6 +6,10 @@ export const formatQty = (value: number, unit = "") =>
 export const formatMoney = (value: number) =>
   `NT$ ${Math.round(value).toLocaleString("zh-TW")}`;
 
+/** For small amounts such as cost per gram, where cents matter. */
+export const formatUnitCost = (value: number) =>
+  `NT$ ${value.toLocaleString("zh-TW", { maximumFractionDigits: 2 })}`;
+
 /** A local calendar day as "YYYY-MM-DD", the format of date inputs. */
 export function toDay(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");

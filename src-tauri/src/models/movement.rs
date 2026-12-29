@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
@@ -16,9 +17,22 @@ pub struct Movement {
     pub batch_no: Option<String>,
     pub order_id: Option<i64>,
     pub reverses_log_id: Option<i64>,
-    pub can_undo: bool, // computed
+    pub supplier_id: Option<i64>,
+    pub supplier_name: Option<String>,
+    pub total_cost: Option<i64>,
+    pub is_undone: bool, // computed
+    pub can_undo: bool,  // computed
     pub note: Option<String>,
     pub created_at: String,
+}
+
+/// Details of a material purchase. Each one becomes a lot.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Purchase {
+    pub supplier_id: Option<i64>,
+    pub total_cost: Option<i64>,
+    pub received_on: NaiveDate,
+    pub expires_on: Option<NaiveDate>,
 }
 
 /// A movement typed in by hand.
@@ -30,6 +44,7 @@ pub struct CreateMovementRequest {
     pub change_amount: f64,
     pub reason: Option<String>,
     pub note: Option<String>,
+    pub purchase: Option<Purchase>,
 }
 
 /// Any stock change, with what caused it.
@@ -44,6 +59,9 @@ pub struct NewMovement<'a> {
     pub batch_id: Option<i64>,
     pub order_id: Option<i64>,
     pub reverses_log_id: Option<i64>,
+    pub purchase: Option<&'a Purchase>,
+    /// Takes from this lot instead of the oldest stock.
+    pub lot_id: Option<i64>,
 }
 
 impl CreateMovementRequest {
@@ -55,6 +73,7 @@ impl CreateMovementRequest {
             amount: self.change_amount,
             reason: self.reason.as_deref(),
             note: self.note.as_deref(),
+            purchase: self.purchase.as_ref(),
             ..Default::default()
         }
     }

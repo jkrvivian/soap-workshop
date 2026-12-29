@@ -8,6 +8,7 @@ import {
   ArrowLeftRight,
   Settings,
   ShoppingBag,
+  Truck,
   Users,
 } from "lucide-react";
 
@@ -19,6 +20,7 @@ const navItems = [
   { to: "/recipes", label: "配方", icon: <BookOpen size={20} /> },
   { to: "/materials", label: "原料管理", icon: <Beaker size={20} /> },
   { to: "/products", label: "產品管理", icon: <Package size={20} /> },
+  { to: "/suppliers", label: "供應商", icon: <Truck size={20} /> },
   { to: "/movements", label: "庫存異動", icon: <ArrowLeftRight size={20} /> },
   { to: "/settings", label: "設定", icon: <Settings size={20} /> },
 ];

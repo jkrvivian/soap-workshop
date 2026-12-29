@@ -12,6 +12,7 @@ pub struct Material {
     pub note: Option<String>,
     pub created_at: String,
     pub deleted_at: Option<String>,
+    pub avg_unit_cost: Option<f64>,
     pub stock_status: String, // computed: 'out', 'low' or 'ok'
 }
 

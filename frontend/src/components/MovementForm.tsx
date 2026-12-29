@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import {
   Material,
+  Supplier,
   Product,
   MovementActionType,
   MovementReason,
@@ -10,7 +11,7 @@ import {
   MOVEMENT_REASONS,
   quantityStep,
 } from "../types/type";
-import { formatQty } from "../utils/format";
+import { formatQty, today } from "../utils/format";
 import { Field, inputClass, primaryButton } from "./ui";
 
 const REASONS: Record<
@@ -44,6 +45,21 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
   const [useLargeUnit, setUseLargeUnit] = useState(false);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [supplierId, setSupplierId] = useState("");
+  const [totalCost, setTotalCost] = useState("");
+  const [receivedOn, setReceivedOn] = useState(today());
+  const [expiresOn, setExpiresOn] = useState("");
+
+  const isPurchase =
+    itemType === "material" && action === "in" && reason === "purchase";
+  useEffect(() => {
+    if (itemType !== "material") return;
+    api.listSuppliers().then(
+      (all) => setSuppliers(all.filter((s) => !s.archived_at)),
+      (e) => console.error("無法讀取供應商", e),
+    );
+  }, [itemType]);
 
   const largeUnit = LARGE_UNITS[item.unit];
   // Rounded, because 1.005 * 1000 is 1004.9999999999999.
@@ -73,6 +89,14 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
         action_type: action,
         reason,
         note: note || null,
+        purchase: isPurchase
+          ? {
+              supplier_id: supplierId ? Number(supplierId) : null,
+              total_cost: totalCost === "" ? null : Number(totalCost),
+              received_on: receivedOn,
+              expires_on: expiresOn || null,
+            }
+          : null,
       });
       onFinish();
     } catch (err) {
@@ -154,6 +178,54 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
             ))}
           </select>
         </Field>
+      )}
+
+      {isPurchase && (
+        <div className="grid grid-cols-2 gap-6">
+          <Field label="進貨總金額 (NT$)" hint="用來計算每塊皂的成本">
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={totalCost}
+              onChange={(e) => setTotalCost(e.target.value)}
+              className={inputClass}
+            />
+          </Field>
+          <Field label="供應商">
+            <select
+              value={supplierId}
+              onChange={(e) => setSupplierId(e.target.value)}
+              className={inputClass}
+            >
+              <option value="">未指定</option>
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="進貨日期">
+            <input
+              type="date"
+              required
+              max={today()}
+              value={receivedOn}
+              onChange={(e) => setReceivedOn(e.target.value)}
+              className={inputClass}
+            />
+          </Field>
+          <Field label="有效期限">
+            <input
+              type="date"
+              min={receivedOn}
+              value={expiresOn}
+              onChange={(e) => setExpiresOn(e.target.value)}
+              className={inputClass}
+            />
+          </Field>
+        </div>
       )}
 
       <Field label="備註">

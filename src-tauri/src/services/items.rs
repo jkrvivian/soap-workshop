@@ -1,6 +1,7 @@
 //! Creating, listing and editing materials and products.
 
-use sqlx::SqlitePool;
+use serde::Serialize;
+use sqlx::{FromRow, SqlitePool};
 
 use crate::models::material::{CreateMaterialRequest, Material, UpdateMaterialRequest};
 use crate::models::movement::NewMovement;
@@ -270,6 +271,45 @@ pub async fn remove_product(pool: &SqlitePool, id: i64) -> Result<(), String> {
     soft_delete(pool, "UPDATE products SET deleted_at = ? WHERE id = ?", id).await
 }
 
+/// A material or product that was deleted and can be brought back.
+#[derive(Debug, Serialize, FromRow)]
+pub struct DeletedItem {
+    pub item_type: String,
+    pub id: i64,
+    pub name: String,
+    pub unit: String,
+    pub current_stock: f64,
+    pub deleted_at: String,
+}
+
+pub async fn list_deleted(pool: &SqlitePool) -> Result<Vec<DeletedItem>, String> {
+    sqlx::query_as(
+        "SELECT 'material' AS item_type, id, name, unit, current_stock, deleted_at
+         FROM materials WHERE deleted_at IS NOT NULL
+         UNION ALL
+         SELECT 'product', id, name, unit, CAST(current_stock AS REAL), deleted_at
+         FROM products WHERE deleted_at IS NOT NULL
+         ORDER BY deleted_at DESC",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| e.to_string())
+}
+
+pub async fn restore(pool: &SqlitePool, item_type: &str, id: i64) -> Result<(), String> {
+    let sql = match item_type {
+        "material" => "UPDATE materials SET deleted_at = NULL WHERE id = ?",
+        "product" => "UPDATE products SET deleted_at = NULL WHERE id = ?",
+        _ => return Err("不明的項目類型".to_string()),
+    };
+    let result = sqlx::query(sql)
+        .bind(id)
+        .execute(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    check_updated(result.rows_affected())
+}
+
 async fn soft_delete(pool: &SqlitePool, sql: &'static str, id: i64) -> Result<(), String> {
     sqlx::query(sql)
         .bind(chrono::Utc::now().to_rfc3339())
@@ -313,6 +353,22 @@ mod tests {
         assert!(update_material(&pool, 999, &update).await.is_err());
         req.name = "  ".into();
         assert!(create_material(&pool, &req).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn deleted_items_can_be_brought_back() {
+        let (_dir, pool) = test_pool().await;
+        let oil = crate::services::batches::tests::material(&pool, "橄欖油", "g", 5.0).await;
+        let soap = crate::services::batches::tests::product(&pool, "皂", 3).await;
+        remove_material(&pool, oil).await.unwrap();
+        remove_product(&pool, soap).await.unwrap();
+        assert_eq!(list_deleted(&pool).await.unwrap().len(), 2);
+
+        restore(&pool, "material", oil).await.unwrap();
+        restore(&pool, "product", soap).await.unwrap();
+        assert!(list_deleted(&pool).await.unwrap().is_empty());
+        assert_eq!(list_materials(&pool).await.unwrap()[0].current_stock, 5.0);
+        assert_eq!(list_products(&pool).await.unwrap()[0].current_stock, 3);
     }
 
     #[tokio::test]

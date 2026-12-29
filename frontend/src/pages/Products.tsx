@@ -17,9 +17,11 @@ import {
   PRODUCT_CATEGORIES,
 } from "../types/filters";
 import { FilterButton } from "../components/FilterButton";
+import { ItemSearch } from "../components/ItemSearch";
 import { MovementForm } from "../components/MovementForm";
 import { StockBadge } from "../components/StockBadge";
 import { formatMoney, formatQty } from "../utils/format";
+import { ItemSort, searchItems } from "../utils/items";
 import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
 export default function Products() {
@@ -32,6 +34,9 @@ export default function Products() {
   // UI mode switching
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [selectedItem, setSelectedItem] = useState<Product | null>(null);
+
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<ItemSort>("name");
 
   const [isDirty, setIsDirty] = useState(false);
 
@@ -60,7 +65,7 @@ export default function Products() {
     });
   };
 
-  const filteredProducts = getFilteredProducts();
+  const filteredProducts = searchItems(getFilteredProducts(), query, sort);
 
   const deleteProduct = useCallback(
     async (productId: number) => {
@@ -120,6 +125,13 @@ export default function Products() {
             />
           ))}
         </div>
+
+        <ItemSearch
+          query={query}
+          sort={sort}
+          onQuery={setQuery}
+          onSort={setSort}
+        />
 
         {loading && <p className="text-center py-8">載入中...</p>}
         {error && (

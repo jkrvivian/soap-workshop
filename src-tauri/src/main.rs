@@ -109,6 +109,13 @@ fn main() {
             commands::order_cmd::cancel_order,
             commands::order_cmd::add_payment,
             commands::order_cmd::void_payment,
+            commands::supplier_cmd::list_suppliers,
+            commands::supplier_cmd::save_supplier,
+            commands::supplier_cmd::set_supplier_archived,
+            commands::supplier_cmd::list_lots,
+            commands::supplier_cmd::discard_lot,
+            commands::supplier_cmd::list_deleted_items,
+            commands::supplier_cmd::restore_item,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

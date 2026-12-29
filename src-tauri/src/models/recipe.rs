@@ -25,6 +25,7 @@ pub struct RecipeItem {
     pub category: String,
     pub unit: String,
     pub current_stock: f64,
+    pub avg_unit_cost: Option<f64>,
     pub stage: String,
     pub quantity: f64,
 }

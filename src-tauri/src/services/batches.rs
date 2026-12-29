@@ -39,6 +39,11 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Batch>, String> {
     }
     for batch in &mut batches {
         batch.items = by_batch.remove(&batch.id).unwrap_or_default();
+        let used = || batch.items.iter().filter(|i| i.actual_qty > Some(0.0));
+        batch.is_cost_complete = used().count() > 0 && used().all(|i| i.unit_cost.is_some());
+        batch.cost = used()
+            .map(|i| i.actual_qty.unwrap_or(0.0) * i.unit_cost.unwrap_or(0.0))
+            .sum();
     }
     Ok(batches)
 }
@@ -253,9 +258,11 @@ async fn deduct(
         )
         .await?;
         sqlx::query(
-            "INSERT INTO batch_materials (batch_id, material_id, stage, planned_qty, actual_qty)
-             VALUES (?, ?, ?, 0, ?)
-             ON CONFLICT DO UPDATE SET actual_qty = excluded.actual_qty",
+            "INSERT INTO batch_materials
+             (batch_id, material_id, stage, planned_qty, actual_qty, unit_cost)
+             VALUES (?1, ?2, ?3, 0, ?4, (SELECT avg_unit_cost FROM materials WHERE id = ?2))
+             ON CONFLICT DO UPDATE
+             SET actual_qty = excluded.actual_qty, unit_cost = excluded.unit_cost",
         )
         .bind(batch_id)
         .bind(item.material_id)
@@ -526,6 +533,33 @@ pub mod tests {
         assert!(recipes::save(&pool, None, &s.request).await.is_err());
         s.request.items = vec![use_of(s.paper, "finish", 1.0)];
         assert!(recipes::save(&pool, None, &s.request).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_batch_keeps_the_cost_of_its_day() {
+        let (_dir, pool) = test_pool().await;
+        let s = studio(&pool).await;
+        let today = day("2026-12-29");
+        let set_costs = |oil: f64, lye: Option<f64>| {
+            sqlx::query(
+                "UPDATE materials SET avg_unit_cost = CASE id WHEN ? THEN ? WHEN ? THEN ? END",
+            )
+            .bind(s.oil)
+            .bind(oil)
+            .bind(s.lye)
+            .bind(lye)
+            .execute(&pool)
+        };
+        set_costs(0.5, None).await.unwrap();
+        let mut req = batch_of(&s, Some("2026-12-29"));
+        req.items = vec![use_of(s.oil, "start", 100.0), use_of(s.lye, "start", 10.0)];
+        create(&pool, &req, today).await.unwrap();
+        set_costs(9.0, Some(1.0)).await.unwrap();
+        create(&pool, &req, today).await.unwrap();
+
+        let all = list(&pool).await.unwrap();
+        let costs: Vec<_> = all.iter().map(|b| (b.cost, b.is_cost_complete)).collect();
+        assert_eq!(costs, [(910.0, true), (50.0, false)]); // newest first
     }
 
     #[test]

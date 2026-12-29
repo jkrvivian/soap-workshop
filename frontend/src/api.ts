@@ -3,24 +3,43 @@ import {
   Batch,
   Customer,
   Ingredient,
+  DeletedItem,
+  Lot,
   Material,
+  Movement,
   NewBatch,
   NewCustomer,
   NewMovement,
   NewOrder,
   NewPayment,
   NewRecipe,
+  NewSupplier,
   Order,
   Product,
   Recipe,
+  Supplier,
 } from "./types/type";
 
 /** Backend commands, with their names and types in one place. */
 export const api = {
   listMaterials: () => invoke<Material[]>("list_materials"),
   listProducts: () => invoke<Product[]>("list_products"),
+  listMovements: () => invoke<Movement[]>("list_movements"),
   addMovement: (req: NewMovement) => invoke("add_inventory", { req }),
   undoMovement: (id: number) => invoke("undo_movement", { id }),
+
+  listDeletedItems: () => invoke<DeletedItem[]>("list_deleted_items"),
+  restoreItem: (itemType: string, id: number) =>
+    invoke("restore_item", { itemType, id }),
+
+  listLots: () => invoke<Lot[]>("list_lots"),
+  discardLot: (id: number) => invoke("discard_lot", { id }),
+
+  listSuppliers: () => invoke<Supplier[]>("list_suppliers"),
+  saveSupplier: (id: number | null, req: NewSupplier) =>
+    invoke<number>("save_supplier", { id, req }),
+  setSupplierArchived: (id: number, archived: boolean) =>
+    invoke("set_supplier_archived", { id, archived }),
 
   listRecipes: () => invoke<Recipe[]>("list_recipes"),
   saveRecipe: (id: number | null, req: NewRecipe) =>

@@ -10,21 +10,26 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { Material, ViewMode, MATERIAL_UNIT_LIST } from "../types/type";
+import { api } from "../api";
+import { Lot, Material, ViewMode, MATERIAL_UNIT_LIST } from "../types/type";
 import {
   MATERIAL_FILTERS,
   MaterialFilterType,
   MATERIAL_CATEGORIES,
 } from "../types/filters";
 import { FilterButton } from "../components/FilterButton";
+import { ItemSearch } from "../components/ItemSearch";
+import { LotTable } from "../components/LotTable";
 import { MovementForm } from "../components/MovementForm";
 import { StockBadge } from "../components/StockBadge";
-import { formatQty } from "../utils/format";
+import { formatQty, formatUnitCost } from "../utils/format";
+import { ItemSort, searchItems } from "../utils/items";
 import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
 export default function Materials() {
   // --- state management ---
   const [materials, setMaterials] = useState<Material[]>([]);
+  const [lots, setLots] = useState<Lot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<MaterialFilterType>("all");
@@ -32,6 +37,9 @@ export default function Materials() {
   // UI mode switching
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [selectedItem, setSelectedItem] = useState<Material | null>(null);
+
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<ItemSort>("name");
 
   const [isDirty, setIsDirty] = useState(false);
 
@@ -42,6 +50,7 @@ export default function Materials() {
     try {
       const data = await invoke<Material[]>("list_materials");
       setMaterials(data);
+      setLots(await api.listLots());
     } catch (err) {
       setError(err as string);
     } finally {
@@ -60,7 +69,7 @@ export default function Materials() {
     });
   };
 
-  const filteredMaterials = getFilteredMaterials();
+  const filteredMaterials = searchItems(getFilteredMaterials(), query, sort);
 
   const deleteMaterial = useCallback(
     async (materialId: number) => {
@@ -121,6 +130,13 @@ export default function Materials() {
           ))}
         </div>
 
+        <ItemSearch
+          query={query}
+          sort={sort}
+          onQuery={setQuery}
+          onSort={setSort}
+        />
+
         {loading && <p className="text-center py-8">載入中...</p>}
         {error && (
           <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center gap-3">
@@ -134,19 +150,26 @@ export default function Materials() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-stone-50 border-b border-stone-200 text-xs uppercase tracking-wider font-bold text-stone-500">
-                  <th className="px-6 py-4">原料名稱</th>
-                  <th className="px-6 py-4">類型</th>
-                  <th className="px-6 py-4 text-right">現存量</th>
-                  <th className="px-6 py-4">單位</th>
-                  <th className="px-6 py-4">狀態</th>
-                  <th className="px-6 py-4 text-center">操作</th>
+                  <th className="px-4 py-4 whitespace-nowrap">原料名稱</th>
+                  <th className="px-4 py-4 whitespace-nowrap">類型</th>
+                  <th className="px-4 py-4 whitespace-nowrap text-right">
+                    現存量
+                  </th>
+                  <th className="px-4 py-4 whitespace-nowrap">單位</th>
+                  <th className="px-4 py-4 whitespace-nowrap text-right">
+                    平均成本
+                  </th>
+                  <th className="px-4 py-4 whitespace-nowrap">狀態</th>
+                  <th className="px-4 py-4 whitespace-nowrap text-center">
+                    操作
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {filteredMaterials.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="px-6 py-12 text-center text-stone-400"
                     >
                       暫無原料資料
@@ -158,22 +181,27 @@ export default function Materials() {
                       key={m.id}
                       className="hover:bg-stone-50 transition-colors group"
                     >
-                      <td className="px-6 py-4 font-semibold text-soap-stone">
+                      <td className="px-4 py-4 whitespace-nowrap font-semibold text-soap-stone">
                         {m.name}
                       </td>
-                      <td className="px-6 py-4 text-soap-accent text-sm">
+                      <td className="px-4 py-4 whitespace-nowrap text-soap-accent text-sm">
                         {m.category ?? "未分類"}
                       </td>
-                      <td className="px-6 py-4 text-right font-mono font-bold">
+                      <td className="px-4 py-4 whitespace-nowrap text-right font-mono font-bold">
                         {formatQty(m.current_stock)}
                       </td>
-                      <td className="px-6 py-4 text-sm text-soap-accent">
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-soap-accent">
                         {m.unit}
                       </td>
-                      <td className="px-6 py-4">
+                      <td className="px-4 py-4 whitespace-nowrap text-right text-sm">
+                        {m.avg_unit_cost === null
+                          ? "--"
+                          : `${formatUnitCost(m.avg_unit_cost)} / ${m.unit}`}
+                      </td>
+                      <td className="px-4 py-4 whitespace-nowrap">
                         <StockBadge status={m.stock_status} />
                       </td>
-                      <td className="px-6 py-4 text-center space-x-2">
+                      <td className="px-4 py-4 whitespace-nowrap text-center space-x-2">
                         <button
                           onClick={() => {
                             setSelectedItem(m);
@@ -210,6 +238,9 @@ export default function Materials() {
               </tbody>
             </table>
           </div>
+        )}
+        {!loading && !error && (
+          <LotTable lots={lots} onChange={loadMaterials} />
         )}
       </div>
     );
@@ -383,7 +414,6 @@ function CreateEditForm({
             rows={3}
             defaultValue={item?.note ?? ""}
             className="w-full border border-stone-200 rounded-lg"
-            placeholder="記錄供應商或保存期限等..."
           />
         </div>
       </div>

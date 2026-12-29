@@ -6,3 +6,4 @@ pub mod movement_cmd;
 pub mod order_cmd;
 pub mod product_cmd;
 pub mod recipe_cmd;
+pub mod supplier_cmd;

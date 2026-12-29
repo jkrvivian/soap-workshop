@@ -22,6 +22,11 @@ pub struct Batch {
     pub end_reason: Option<String>,
     pub note: Option<String>,
     pub created_at: String,
+    /// Material cost so far. Incomplete when some material has no known cost.
+    #[sqlx(skip)]
+    pub cost: f64,
+    #[sqlx(skip)]
+    pub is_cost_complete: bool,
     #[sqlx(skip)]
     pub items: Vec<BatchItem>,
 }
@@ -37,6 +42,7 @@ pub struct BatchItem {
     pub stage: String,
     pub planned_qty: f64,
     pub actual_qty: Option<f64>,
+    pub unit_cost: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

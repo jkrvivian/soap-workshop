@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { BackupStatus } from "../types/type";
+import { api } from "../api";
+import { BackupStatus, DeletedItem } from "../types/type";
 import { useCallback, useEffect, useState } from "react";
 import {
   Settings as SettingsIcon,
@@ -11,18 +12,25 @@ import {
   FileText,
   FolderOpen,
   History,
+  Trash2,
 } from "lucide-react";
+
+import { secondaryButton } from "../components/ui";
+import { formatQty } from "../utils/format";
 
 export default function Settings() {
   const [error, setError] = useState<string | null>(null);
 
   const [status, setStatus] = useState<BackupStatus | null>(null);
 
+  const [deleted, setDeleted] = useState<DeletedItem[]>([]);
+
   const loadStatus = useCallback(async () => {
     try {
       setStatus(await invoke<BackupStatus>("get_backup_status"));
+      setDeleted(await api.listDeletedItems());
     } catch (e) {
-      setError(`無法讀取備份狀態: ${e}`);
+      setError(`無法讀取設定: ${e}`);
     }
   }, []);
 
@@ -37,6 +45,16 @@ export default function Settings() {
       await loadStatus();
     } catch (e) {
       setError(`${failure}: ${e}`);
+    }
+  };
+
+  const restore = async (item: DeletedItem) => {
+    setError(null);
+    try {
+      await api.restoreItem(item.item_type, item.id);
+      await loadStatus();
+    } catch (e) {
+      setError(`還原失敗: ${e}`);
     }
   };
 
@@ -166,6 +184,36 @@ export default function Settings() {
             </button>
           </div>
         </section>
+
+        {deleted.length > 0 && (
+          <section className="bg-white rounded-2xl shadow-sm border border-stone-200 p-8 space-y-4">
+            <h2 className="flex items-center gap-2 font-bold border-b border-stone-100 pb-4">
+              <Trash2 size={18} className="text-soap-wood" /> 已刪除的項目
+            </h2>
+            <ul className="divide-y divide-stone-100">
+              {deleted.map((d) => (
+                <li
+                  key={`${d.item_type}-${d.id}`}
+                  className="py-2 flex items-center gap-4"
+                >
+                  <span className="flex-1">
+                    {d.name}{" "}
+                    <span className="text-sm text-soap-accent">
+                      {d.item_type === "material" ? "原料" : "產品"}，庫存{" "}
+                      {formatQty(d.current_stock, d.unit)}
+                    </span>
+                  </span>
+                  <button
+                    onClick={() => restore(d)}
+                    className={secondaryButton}
+                  >
+                    還原
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
     </div>
   );

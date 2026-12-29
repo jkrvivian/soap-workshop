@@ -14,8 +14,8 @@ import {
   secondaryButton,
 } from "../components/ui";
 import { Material, Product, Recipe, Stage, STAGES } from "../types/type";
-import { formatQty } from "../utils/format";
-import { possibleBatches, shortages } from "../utils/production";
+import { formatMoney, formatQty, formatUnitCost } from "../utils/format";
+import { batchCost, possibleBatches, shortages } from "../utils/production";
 import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
 export default function Recipes() {
@@ -102,6 +102,7 @@ export default function Recipes() {
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {recipes.map((recipe) => {
           const possible = possibleBatches(recipe.items);
+          const { cost, isComplete } = batchCost(recipe.items);
           const missing = shortages(recipe.items, possible + 1);
           return (
             <Card
@@ -139,6 +140,11 @@ export default function Recipes() {
                     </li>
                   ))}
                 </ul>
+                <p>
+                  {cost > 0
+                    ? `預估原料成本 ${formatMoney(cost)}，每${recipe.product_unit} ${formatUnitCost(cost / recipe.yield_qty)}${isComplete ? "" : "（部分原料沒有進貨金額）"}`
+                    : "記錄進貨金額後，會在這裡估算成本"}
+                </p>
                 <p
                   className={
                     possible === 0

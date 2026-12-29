@@ -6,7 +6,7 @@ use sqlx::SqlitePool;
 
 use crate::models::material::Material;
 use crate::models::product::Product;
-use crate::services::{batches, items, orders, stock};
+use crate::services::{batches, items, lots, orders, stock};
 
 enum Cell {
     Text(String),
@@ -151,6 +151,7 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
             ("單位", 6.0),
             ("目前庫存", 10.0),
             ("低庫存警告", 12.0),
+            ("平均單位成本", 14.0),
             ("備註", 24.0),
             ("建立時間", 20.0),
             ("刪除時間", 20.0),
@@ -165,6 +166,7 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
                     m.unit.into(),
                     m.current_stock.into(),
                     m.low_stock_alert.into(),
+                    m.avg_unit_cost.into(),
                     m.note.into(),
                     Cell::Time(m.created_at),
                     m.deleted_at.map_or(Cell::Empty, Cell::Time),
@@ -227,6 +229,8 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
             ("原因", 12.0),
             ("批號", 14.0),
             ("訂單", 8.0),
+            ("供應商", 16.0),
+            ("進貨金額", 10.0),
             ("備註", 24.0),
         ],
         stock::list_movements(pool, None)
@@ -251,6 +255,8 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
                     m.reason.as_deref().map(reason_label).into(),
                     m.batch_no.into(),
                     m.order_id.into(),
+                    m.supplier_name.into(),
+                    m.total_cost.into(),
                     m.note.into(),
                 ]
             })
@@ -270,6 +276,8 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
             ("實際數量", 10.0),
             ("製作日期", 12.0),
             ("熟成日期", 12.0),
+            ("已知原料成本", 14.0),
+            ("成本完整", 10.0),
             ("失敗原因", 20.0),
             ("備註", 24.0),
         ],
@@ -287,8 +295,41 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
                     b.actual_qty.into(),
                     b.started_on.into(),
                     b.ready_on.into(),
+                    b.cost.into(),
+                    if b.is_cost_complete { "是" } else { "否" }.into(),
                     b.end_reason.into(),
                     b.note.into(),
+                ]
+            })
+            .collect(),
+    )?;
+
+    add_sheet(
+        &mut workbook,
+        "在庫批次",
+        &[
+            ("原料", 20.0),
+            ("供應商", 16.0),
+            ("進貨日期", 12.0),
+            ("有效期限", 12.0),
+            ("進貨數量", 10.0),
+            ("剩餘數量", 10.0),
+            ("單位", 6.0),
+            ("進貨金額", 10.0),
+        ],
+        lots::list(pool)
+            .await?
+            .into_iter()
+            .map(|l| {
+                vec![
+                    l.material_name.into(),
+                    l.supplier_name.into(),
+                    l.received_on.into(),
+                    l.expires_on.into(),
+                    l.qty_received.into(),
+                    l.qty_remaining.into(),
+                    l.unit.into(),
+                    l.total_cost.into(),
                 ]
             })
             .collect(),

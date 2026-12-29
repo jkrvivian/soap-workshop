@@ -7,6 +7,7 @@ Chinese.
 - **Stock:** raw materials and products, with the history behind every number
 - **Production:** recipes, and batches from the first pour through curing to stock
 - **Sales:** customers and their history, orders, and payments that come later
+- **Purchasing:** suppliers, cost per bar, and warnings before materials expire
 
 Built with Tauri 2, React and SQLite.
 
