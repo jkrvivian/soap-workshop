@@ -73,3 +73,9 @@ const MEASURED_UNITS = ["g", "kg", "mL", "L"];
 /** Measured units allow decimals; counted units are whole numbers. */
 export const quantityStep = (unit: string) =>
   MEASURED_UNITS.includes(unit) ? "any" : "1";
+
+export interface BackupStatus {
+  last_backup: string | null;
+  second_folder: string | null;
+  warning: string | null;
+}

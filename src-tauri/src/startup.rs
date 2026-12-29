@@ -8,6 +8,21 @@ use sqlx::SqlitePool;
 use crate::db::{connection, migrate};
 use crate::services::{backup, settings};
 
+/// Why the database could not be opened.
+#[derive(Debug, PartialEq)]
+pub enum OpenError {
+    /// The data is fine, but this version of the app is too old for it.
+    NewerVersion,
+    /// The file is damaged or can't be read.
+    Unusable(String),
+}
+
+impl From<String> for OpenError {
+    fn from(message: String) -> Self {
+        OpenError::Unusable(message)
+    }
+}
+
 pub fn backup_folder(live: &Path) -> PathBuf {
     live.with_file_name("backups")
 }
@@ -17,7 +32,7 @@ pub fn backup_folder(live: &Path) -> PathBuf {
 pub async fn open_database(
     live: &Path,
     today: NaiveDate,
-) -> Result<(SqlitePool, Option<String>), String> {
+) -> Result<(SqlitePool, Option<String>), OpenError> {
     if let Some(dir) = live.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -36,11 +51,11 @@ async fn prepare(
     pool: &SqlitePool,
     live: &Path,
     today: NaiveDate,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, OpenError> {
     let mut warning = None;
     if let Some(version) = migrate::applied_version(pool).await? {
         if version > migrate::LATEST_VERSION {
-            return Err("資料庫來自較新的版本，請先更新程式".to_string());
+            return Err(OpenError::NewerVersion);
         }
         if let Err(e) = back_up(pool, live, version, today).await {
             log::error!("Backup failed: {e}");
@@ -145,6 +160,32 @@ mod tests {
         assert_eq!(migrate::applied_version(&pool).await, Ok(Some(3)));
         pool.close().await;
         assert!(files(&backup_folder(&live))[0].starts_with("before-upgrade_v1_"));
+    }
+
+    #[tokio::test]
+    async fn data_from_a_newer_version_is_not_treated_as_damaged() {
+        let (dir, pool) = test_pool().await;
+        sqlx::raw_sql("INSERT INTO _migrations VALUES (9999, 'future', 'now')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        let result = open_database(&dir.path().join("test.db"), day(1)).await;
+        assert_eq!(result.unwrap_err(), OpenError::NewerVersion);
+    }
+
+    #[tokio::test]
+    async fn without_a_backup_the_user_can_start_fresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("soap.db");
+        std::fs::write(&live, "damaged ".repeat(1000)).unwrap();
+        let result = open_database(&live, day(1)).await;
+        assert!(matches!(result, Err(OpenError::Unusable(_))));
+
+        backup::set_aside(&live, &backup_folder(&live)).unwrap();
+        let (pool, _) = open_database(&live, day(1)).await.unwrap();
+        pool.close().await;
+        assert!(files(&backup_folder(&live))[0].starts_with("damaged_"));
     }
 
     #[tokio::test]

@@ -66,38 +66,18 @@ CREATE INDEX IF NOT EXISTS idx_recipes_product ON recipes(product_id);
 
 ### Step 3: Register the Migration
 
-Edit `src/db/migrate.rs` and add the new migration:
+In `src/db/migrate.rs`, add a `run_migration` call after the existing ones and
+raise `LATEST_VERSION` to match. Restore uses that number to refuse backups from
+newer versions of the app.
 
-```rust
-pub async fn migrate(pool: &SqlitePool) -> anyhow::Result<()> {
-    create_migrations_table(pool).await?;
-
-    // Existing migrations
-    run_migration(pool, 1, "001_initial_schema", include_str!("migrations/001_initial_schema.sql")).await?;
-    
-    // Add your new migration here
-    run_migration(pool, 3, "003_add_cost_tracking", include_str!("migrations/003_add_cost_tracking.sql")).await?;
-    
-    seed_test_data(pool).await?;
-    Ok(())
-}
-```
+Version 2 is skipped on purpose: some development databases used it for an
+unreleased alerts table.
 
 ### Step 4: Test the Migration
 
-1. **Test on Fresh Database:**
-   ```bash
-   # Remove the database to test clean installation
-   rm ~/.local/share/com.soap.workshop/soap.db
-   cargo tauri dev
-   ```
-
-2. **Test on Existing Database:**
-   ```bash
-   # Keep your existing database
-   cargo tauri dev
-   # Check logs to confirm migration ran successfully
-   ```
+Run `cargo test`: the tests create new databases and upgrade a version 1
+database. To try a new installation by hand, move `soap.db` out of the data
+folder listed in the README and run `npm run dev`.
 
 ## Migration Workflow for Existing Users
 
@@ -149,23 +129,20 @@ CREATE TABLE IF NOT EXISTS table_name (
 );
 ```
 
-### Renaming Columns (SQLite Limitation)
-SQLite doesn't support ALTER COLUMN RENAME directly. You need to:
-
+### Renaming or Removing Columns
 ```sql
--- 1. Create new column
-ALTER TABLE materials ADD COLUMN new_name TEXT;
-
--- 2. Copy data
-UPDATE materials SET new_name = old_name;
-
--- 3. Note: Can't drop old column in SQLite without recreating table
--- Better to just leave old column and document the change
+ALTER TABLE materials RENAME COLUMN old_name TO new_name;
+ALTER TABLE materials DROP COLUMN unused;
 ```
+
+Other changes, such as a new column type, need a new table: create it, copy the
+rows, drop the old table and rename the new one. `PRAGMA foreign_keys` has no
+effect inside the transaction that migrations run in, so take care with tables
+that others refer to.
 
 ## Data Migration Best Practices
 
-1. **Always Backup First**: Use the export feature before major updates
+1. **Backups**: The app makes one automatically before an upgrade
 2. **Use Transactions**: Migrations run in transactions by default
 3. **Test Locally**: Always test migrations on a copy of production data
 4. **Add Defaults**: New columns should have sensible default values
@@ -173,19 +150,12 @@ UPDATE materials SET new_name = old_name;
 6. **Never Delete**: Don't remove old migration files
 7. **Keep Order**: Always increment version numbers sequentially
 
-## Rollback Strategy
+## If a Migration Fails
 
-SQLite doesn't support transaction rollback for schema changes. If a migration fails:
-
-1. The error will be logged
-2. The app should not start
-3. User should restore from backup
-4. Developer should fix the migration and release a patch
-
-To prevent issues:
-- Test thoroughly before release
-- Provide clear error messages
-- Maintain good backup/restore functionality
+Each migration runs in a transaction, and SQLite rolls back schema changes too,
+so a failed migration leaves the database as it was. The app then reports the
+error and offers to restore a backup. It also makes a `before-upgrade` backup
+before running any new migration.
 
 ## Checking Migration Status
 
@@ -205,12 +175,5 @@ version | name                | applied_at
 
 ## Import Database and Migrations
 
-When a user imports an old database file:
-
-1. Database file is copied to app data directory
-2. App restarts (or user manually restarts)
-3. On startup, `migrate()` runs
-4. System detects which migrations are missing
-5. Applies new migrations to bring database up to current schema
-
-This ensures imported databases are automatically upgraded to the latest schema version.
+The chosen file is copied, checked and upgraded before it replaces the current
+database, so an unusable or newer backup never reaches the live data.

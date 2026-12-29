@@ -8,7 +8,7 @@ Built with Tauri 2, React and SQLite.
 
 ## Development
 
-You need Node.js 22.18 or later, stable Rust, and the
+You need Node.js 22.18 or later, Rust 1.97 or later, and the
 [Tauri system libraries](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
@@ -60,6 +60,7 @@ Smart App Control may block it completely; check this on the studio PC.
 
 The app makes a backup on the first launch of each day and keeps 14. It also
 makes one before every upgrade and restore. If the database can't be opened, the
-app offers to restore a backup and keeps the damaged file.
+app offers to restore a backup or start with an empty database, and keeps the
+damaged file.
 
 Never change the app identifier after release: it decides these folders.

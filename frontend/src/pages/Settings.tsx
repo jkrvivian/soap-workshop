@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { BackupStatus } from "../types/type";
 import { useCallback, useEffect, useState } from "react";
 import {
   Settings as SettingsIcon,
@@ -11,12 +12,6 @@ import {
   FolderOpen,
   History,
 } from "lucide-react";
-
-interface BackupStatus {
-  last_backup: string | null;
-  second_folder: string | null;
-  warning: string | null;
-}
 
 export default function Settings() {
   const [error, setError] = useState<string | null>(null);

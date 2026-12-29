@@ -132,16 +132,23 @@ pub async fn recover(source: &Path, live: &Path, folder: &Path) -> Result<(), St
     let staged = with_suffix(live, ".restore");
     stage_restore(source, &staged).await?;
 
+    let damaged = set_aside(live, folder)?;
+    std::fs::rename(&staged, live).map_err(|e| {
+        let _ = move_database(&damaged, live);
+        format!("無法取代資料庫：{e}")
+    })
+}
+
+/// Moves a damaged database into `folder` and returns its new path. The next
+/// launch then creates an empty database.
+pub fn set_aside(live: &Path, folder: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let damaged = folder.join(format!(
         "damaged_{}.db",
         Local::now().format("%Y%m%d_%H%M%S")
     ));
     move_database(live, &damaged)?;
-    std::fs::rename(&staged, live).map_err(|e| {
-        let _ = move_database(&damaged, live);
-        format!("無法取代資料庫：{e}")
-    })
+    Ok(damaged)
 }
 
 /// Moves a database with its journal. SQLite would apply a journal left behind

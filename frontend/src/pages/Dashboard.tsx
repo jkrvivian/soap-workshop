@@ -11,7 +11,7 @@ import {
   Beaker,
 } from "lucide-react";
 
-import { Movement, Material, Product } from "../types/type";
+import { BackupStatus, Movement, Material, Product } from "../types/type";
 import MovementRow from "../components/MovementRow";
 
 export default function Dashboard() {
@@ -20,6 +20,8 @@ export default function Dashboard() {
   const [materials, setMaterials] = useState<Material[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [recentMovements, setRecentMovements] = useState<Movement[]>([]);
+
+  const [backupWarning, setBackupWarning] = useState<string | null>(null);
 
   const navigate = useNavigate();
 
@@ -32,6 +34,8 @@ export default function Dashboard() {
       setProducts(products);
       const movements = await invoke<Movement[]>("list_recent_movements");
       setRecentMovements(movements);
+      const backup = await invoke<BackupStatus>("get_backup_status");
+      setBackupWarning(backup.warning);
     } catch (e) {
       console.error("載入失敗", e);
       setError(("載入資料時發生錯誤，請稍後再試。Error:" + e) as string);
@@ -82,6 +86,18 @@ export default function Dashboard() {
           <AlertCircle className="text-red-600" size={20} />
           <p className="text-red-600 font-medium">錯誤: {error}</p>
         </div>
+      )}
+
+      {backupWarning && (
+        <button
+          onClick={() => navigate("/settings")}
+          className="w-full text-left bg-orange-50 border border-orange-200 rounded-lg p-4 flex items-center gap-3"
+        >
+          <AlertTriangle className="text-orange-600 shrink-0" size={20} />
+          <span className="text-orange-700 font-medium">
+            自動備份未完成: {backupWarning}
+          </span>
+        </button>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

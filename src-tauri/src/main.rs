@@ -12,10 +12,13 @@ use std::sync::Mutex;
 
 use chrono::Local;
 use tauri::Manager;
-use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{
+    DialogExt, FilePath, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
 use commands::backup_cmd::BackupWarning;
+use startup::OpenError;
 
 fn main() {
     let log = tauri_plugin_log::Builder::new()
@@ -56,7 +59,7 @@ fn main() {
                     app.manage(BackupWarning(Mutex::new(warning)));
                 }
                 Err(e) => {
-                    log::error!("Failed to open the database: {e}");
+                    log::error!("Failed to open the database: {e:?}");
                     if let Some(window) = app.get_webview_window("main") {
                         window.hide()?;
                     }
@@ -92,42 +95,80 @@ fn main() {
         .expect("error while running tauri application");
 }
 
-/// The database can't be opened: offer a backup until one works or the user
-/// gives up. The damaged file is kept.
-fn offer_recovery(app: &tauri::AppHandle, live: &Path, error: &str) {
+/// The database can't be opened: let the user restore a backup, start with an
+/// empty database or quit. The unusable file is always kept.
+fn offer_recovery(app: &tauri::AppHandle, live: &Path, error: &OpenError) {
+    const RESTORE: &str = "從備份還原";
+    const START_NEW: &str = "重新開始";
+    const QUIT: &str = "結束程式";
+
+    if *error == OpenError::NewerVersion {
+        app.dialog()
+            .message("您的資料來自較新版本的程式，資料沒有損壞。\n請安裝最新版本後再開啟。")
+            .title("請更新程式")
+            .kind(MessageDialogKind::Warning)
+            .blocking_show();
+        app.exit(1);
+        return;
+    }
+
     let folder = startup::backup_folder(live);
-    let mut message = format!("無法開啟資料庫：{error}\n\n要從備份檔還原嗎？");
+    let mut message = format!(
+        "無法讀取您的資料，檔案可能已損壞。\n\n\
+         • {RESTORE}：如果您有備份檔\n\
+         • {START_NEW}：沒有備份檔時，建立空白的資料庫\n\n\
+         無法讀取的檔案會保留，不會刪除。"
+    );
     loop {
-        let restore = app
+        let choice = app
             .dialog()
             .message(&message)
-            .title("無法啟動")
+            .title("無法開啟資料")
             .kind(MessageDialogKind::Error)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                "選擇備份檔".to_string(),
-                "結束程式".to_string(),
+            .buttons(MessageDialogButtons::YesNoCancelCustom(
+                RESTORE.to_string(),
+                START_NEW.to_string(),
+                QUIT.to_string(),
             ))
-            .blocking_show();
-        if !restore {
+            .blocking_show_with_result();
+        // Some platforms report the button's label instead of its role.
+        let chose = |role: MessageDialogResult, label: &str| {
+            choice == role || choice == MessageDialogResult::Custom(label.to_string())
+        };
+
+        let result = if chose(MessageDialogResult::Yes, RESTORE) {
+            let mut picker = app.dialog().file().add_filter("Database", &["db"]);
+            if folder.is_dir() {
+                picker = picker.set_directory(&folder);
+            }
+            let Some(FilePath::Path(source)) = picker.blocking_pick_file() else {
+                continue;
+            };
+            tauri::async_runtime::block_on(services::backup::recover(&source, live, &folder))
+        } else if chose(MessageDialogResult::No, START_NEW) {
+            let confirmed = app
+                .dialog()
+                .message("將建立空白的資料庫，原有的紀錄不會出現在程式中。確定要重新開始嗎？")
+                .title("確認重新開始")
+                .buttons(MessageDialogButtons::OkCancel)
+                .blocking_show();
+            if !confirmed {
+                continue;
+            }
+            services::backup::set_aside(live, &folder).map(|_| ())
+        } else {
             app.exit(1);
             return;
-        }
-
-        let mut picker = app.dialog().file().add_filter("Database", &["db"]);
-        if folder.is_dir() {
-            picker = picker.set_directory(&folder);
-        }
-        let Some(FilePath::Path(source)) = picker.blocking_pick_file() else {
-            continue;
         };
-        match tauri::async_runtime::block_on(services::backup::recover(&source, live, &folder)) {
+
+        match result {
             Ok(()) => {
-                log::info!("Recovered from {}", source.display());
+                log::info!("Recovery finished, restarting");
                 app.restart();
             }
             Err(e) => {
                 log::error!("Recovery failed: {e}");
-                message = format!("還原失敗：{e}\n\n要選擇其他備份檔嗎？");
+                message = format!("沒有成功：{e}\n\n請選擇其他備份檔，或重新開始。");
             }
         }
     }
