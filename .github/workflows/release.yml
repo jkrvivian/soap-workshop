@@ -1,0 +1,29 @@
+name: Windows installer
+
+# Run by hand from the Actions tab, or by pushing a tag such as v0.1.0.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm ci --prefix frontend
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: soap-workshop-installer
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

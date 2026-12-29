@@ -3,6 +3,23 @@ use sqlx::{SqlitePool, Transaction};
 /// Update this when adding a migration. Newer backups are refused on restore.
 pub const LATEST_VERSION: i64 = 3;
 
+/// The newest applied migration, or `None` for a new database.
+pub async fn applied_version(pool: &SqlitePool) -> Result<Option<i64>, String> {
+    let has_table: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_migrations')",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    if !has_table {
+        return Ok(None);
+    }
+    sqlx::query_scalar("SELECT MAX(version) FROM _migrations")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Migration system that tracks applied migrations and runs them incrementally
 pub async fn migrate(pool: &SqlitePool) -> Result<(), String> {
     // Create migrations tracking table if it doesn't exist
@@ -59,7 +76,7 @@ async fn run_migration(
         let mut tx: Transaction<'_, sqlx::Sqlite> =
             pool.begin().await.map_err(|e| e.to_string())?;
 
-        println!("Running migration {}: {}", version, name);
+        log::info!("Running migration {}: {}", version, name);
 
         // Execute the migration SQL
         sqlx::query(sql)
@@ -78,9 +95,9 @@ async fn run_migration(
         .map_err(|e| e.to_string())?;
 
         tx.commit().await.map_err(|e| e.to_string())?;
-        println!("Migration {} completed successfully", version);
+        log::info!("Migration {} completed successfully", version);
     } else {
-        println!("Migration {} already applied, skipping", version);
+        log::info!("Migration {} already applied, skipping", version);
     }
 
     Ok(())

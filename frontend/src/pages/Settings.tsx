@@ -1,20 +1,45 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Settings as SettingsIcon,
   Database,
   Download,
   Upload,
   AlertCircle,
+  AlertTriangle,
+  FileText,
+  FolderOpen,
+  History,
 } from "lucide-react";
+
+interface BackupStatus {
+  last_backup: string | null;
+  second_folder: string | null;
+  warning: string | null;
+}
 
 export default function Settings() {
   const [error, setError] = useState<string | null>(null);
+
+  const [status, setStatus] = useState<BackupStatus | null>(null);
+
+  const loadStatus = useCallback(async () => {
+    try {
+      setStatus(await invoke<BackupStatus>("get_backup_status"));
+    } catch (e) {
+      setError(`無法讀取備份狀態: ${e}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStatus();
+  }, [loadStatus]);
 
   const run = async (command: string, failure: string) => {
     setError(null);
     try {
       await invoke(command);
+      await loadStatus();
     } catch (e) {
       setError(`${failure}: ${e}`);
     }
@@ -88,6 +113,61 @@ export default function Settings() {
                 <p className="font-bold text-soap-stone">匯入資料</p>
                 <p className="text-[10px] text-soap-accent">從備份檔還原</p>
               </div>
+            </button>
+          </div>
+        </section>
+
+        <section className="bg-white rounded-2xl shadow-sm border border-stone-200 p-8 space-y-6 font-sans">
+          <div className="flex items-center gap-2 text-soap-stone font-bold border-b border-stone-100 pb-4">
+            <History size={18} className="text-soap-wood" /> 自動備份
+          </div>
+
+          {status?.warning && (
+            <div className="bg-orange-50 border border-orange-200 rounded-lg p-4 flex items-center gap-3">
+              <AlertTriangle className="text-orange-600 shrink-0" size={20} />
+              <p className="text-orange-700 font-medium">
+                自動備份未完成: {status.warning}
+              </p>
+            </div>
+          )}
+
+          <p className="text-sm text-soap-wood">
+            每天第一次開啟程式時自動備份，保留最近 14 份。建議另外指定 USB
+            或雲端硬碟資料夾，以免電腦故障時遺失資料。
+          </p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+            <dt className="font-bold">最近備份</dt>
+            <dd>{status?.last_backup ?? "尚未備份"}</dd>
+            <dt className="font-bold">第二備份資料夾</dt>
+            <dd className="break-all">{status?.second_folder ?? "未設定"}</dd>
+          </dl>
+
+          <div className="flex flex-wrap gap-3">
+            <button
+              onClick={() => run("choose_backup_folder", "設定失敗")}
+              className="flex items-center gap-2 px-4 py-2 border border-stone-200 rounded-lg text-sm font-bold hover:bg-stone-50"
+            >
+              選擇第二備份資料夾
+            </button>
+            {status?.second_folder && (
+              <button
+                onClick={() => run("clear_backup_folder", "設定失敗")}
+                className="flex items-center gap-2 px-4 py-2 border border-stone-200 rounded-lg text-sm font-bold hover:bg-stone-50"
+              >
+                停用第二備份
+              </button>
+            )}
+            <button
+              onClick={() => run("open_backup_folder", "無法開啟資料夾")}
+              className="flex items-center gap-2 px-4 py-2 border border-stone-200 rounded-lg text-sm font-bold hover:bg-stone-50"
+            >
+              <FolderOpen size={16} /> 開啟備份資料夾
+            </button>
+            <button
+              onClick={() => run("open_log_folder", "無法開啟資料夾")}
+              className="flex items-center gap-2 px-4 py-2 border border-stone-200 rounded-lg text-sm font-bold hover:bg-stone-50"
+            >
+              <FileText size={16} /> 開啟記錄檔資料夾
             </button>
           </div>
         </section>

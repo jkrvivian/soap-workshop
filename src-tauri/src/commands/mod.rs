@@ -1,3 +1,4 @@
+pub mod backup_cmd;
 pub mod db_cmd;
 pub mod material_cmd;
 pub mod movement_cmd;

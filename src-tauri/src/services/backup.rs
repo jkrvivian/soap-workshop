@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use chrono::{Local, NaiveDate};
 use sqlx::SqlitePool;
 
 use crate::db::{connection, migrate};
@@ -125,6 +126,96 @@ pub async fn swap_in(
     std::fs::rename(staged, live).map_err(|e| format!("無法取代資料庫：{e}"))
 }
 
+/// Replaces a database that can't be opened. The damaged file is moved to
+/// `folder`. If anything fails, the original file stays in place.
+pub async fn recover(source: &Path, live: &Path, folder: &Path) -> Result<(), String> {
+    let staged = with_suffix(live, ".restore");
+    stage_restore(source, &staged).await?;
+
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let damaged = folder.join(format!(
+        "damaged_{}.db",
+        Local::now().format("%Y%m%d_%H%M%S")
+    ));
+    move_database(live, &damaged)?;
+    std::fs::rename(&staged, live).map_err(|e| {
+        let _ = move_database(&damaged, live);
+        format!("無法取代資料庫：{e}")
+    })
+}
+
+/// Moves a database with its journal. SQLite would apply a journal left behind
+/// to whichever file takes the old name, and damage it.
+fn move_database(from: &Path, to: &Path) -> Result<(), String> {
+    for suffix in ["-journal", ""] {
+        match std::fs::rename(with_suffix(from, suffix), with_suffix(to, suffix)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+const AUTO_BACKUPS_KEPT: usize = 14;
+const AUTO_BACKUP_NAME: &str = "soap-auto_%Y%m%d.db";
+
+/// Automatic backups in a folder, oldest first. Other files are ignored.
+pub fn auto_backups(folder: &Path) -> Result<Vec<(NaiveDate, PathBuf)>, String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if let Ok(date) = NaiveDate::parse_from_str(name, AUTO_BACKUP_NAME) {
+            found.push((date, path));
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+fn remove_old_backups(folder: &Path) -> Result<(), String> {
+    let backups = auto_backups(folder)?;
+    let excess = backups.len().saturating_sub(AUTO_BACKUPS_KEPT);
+    for (_, path) in &backups[..excess] {
+        remove_if_exists(path)?;
+    }
+    Ok(())
+}
+
+/// Makes today's backup unless it already exists, and returns its path.
+pub async fn auto_backup(
+    pool: &SqlitePool,
+    folder: &Path,
+    today: NaiveDate,
+) -> Result<PathBuf, String> {
+    let dest = folder.join(today.format(AUTO_BACKUP_NAME).to_string());
+    if !dest.exists() {
+        backup_to(pool, &dest).await?;
+        remove_old_backups(folder)?;
+    }
+    Ok(dest)
+}
+
+/// Copies a finished backup to the second folder. The folder is never created:
+/// if it is missing, the drive is probably unplugged.
+pub fn mirror(backup: &Path, second: &Path) -> Result<(), String> {
+    if !second.is_dir() {
+        return Err(format!("找不到備份資料夾：{}", second.display()));
+    }
+    let dest = second.join(backup.file_name().ok_or("備份檔名稱無效")?);
+    if !dest.exists() {
+        let partial = with_suffix(&dest, ".partial");
+        std::fs::copy(backup, &partial)
+            .and_then(|_| std::fs::rename(&partial, &dest))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&partial);
+                format!("無法寫入備份資料夾：{e}")
+            })?;
+        remove_old_backups(second)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,6 +262,23 @@ mod tests {
         let previous = connection::open(&safety).await.unwrap();
         assert_eq!(items::list_products(&previous).await.unwrap().len(), 2);
         previous.close().await;
+    }
+
+    #[tokio::test]
+    async fn keeps_the_newest_automatic_backups_and_other_files() {
+        let (dir, pool) = test_pool().await;
+        let folder = dir.path().join("backups");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("soap-backup_mine.db"), "mine").unwrap();
+
+        let first = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        for day in first.iter_days().take(16) {
+            auto_backup(&pool, &folder, day).await.unwrap();
+        }
+        let kept = auto_backups(&folder).unwrap();
+        assert_eq!(kept.len(), 14);
+        assert_eq!(kept[0].0, NaiveDate::from_ymd_opt(2026, 1, 3).unwrap());
+        assert!(folder.join("soap-backup_mine.db").exists());
     }
 
     #[tokio::test]

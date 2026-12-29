@@ -2,11 +2,18 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "handmade soap storage",
   "version": "0.1.0",
-  "identifier": "com.tauri.dev",
+  "identifier": "studio.winnie.soapworkshop",
   "build": {
     "frontendDist": "../frontend/dist",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "cd ../frontend && npm run build"
+    "beforeBuildCommand": {
+      "script": "npm run build",
+      "cwd": "../frontend"
+    },
+    "beforeDevCommand": {
+      "script": "npm run dev",
+      "cwd": "../frontend"
+    }
   },
   "app": {
     "windows": [
@@ -32,5 +39,6 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
-  }
+  },
+  "mainBinaryName": "soap-workshop"
 }

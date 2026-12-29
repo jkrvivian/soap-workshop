@@ -1,5 +1,14 @@
 {
+  "name": "soap-workshop",
+  "private": true,
+  "scripts": {
+    "setup": "npm install && npm --prefix frontend install",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "tauri": "tauri"
+  },
   "devDependencies": {
+    "@tauri-apps/cli": "~2.9.6",
     "autoprefixer": "^10.4.23",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.1.18"

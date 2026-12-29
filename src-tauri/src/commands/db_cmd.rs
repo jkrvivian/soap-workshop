@@ -9,6 +9,7 @@ use crate::models::material::Material;
 use crate::models::movement::Movement;
 use crate::models::product::Product;
 use crate::services::{backup, items};
+use crate::startup::backup_folder;
 
 /// Shows a time from the database in the computer's time zone.
 fn local_time(value: &str) -> Option<DateTime<Local>> {
@@ -107,7 +108,7 @@ pub async fn import_database(
         return backup::discard_staged(&staged);
     }
 
-    let backups = live.with_file_name("backups");
+    let backups = backup_folder(&live);
     std::fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
     let safety_copy = backups.join(format!(
         "before-restore_{}.db",
