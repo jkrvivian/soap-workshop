@@ -8,9 +8,11 @@ pub struct Product {
     pub category: String,
     pub unit: String,
     pub current_stock: i64,
+    pub low_stock_alert: Option<i64>,
     pub note: Option<String>,
     pub created_at: String,
     pub deleted_at: Option<String>,
+    pub stock_status: String, // computed: 'out', 'low' or 'ok'
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -19,6 +21,7 @@ pub struct CreateProductRequest {
     pub category: String,
     pub unit: String,
     pub current_stock: i64,
+    pub low_stock_alert: Option<i64>,
     pub note: Option<String>,
 }
 
@@ -26,6 +29,7 @@ pub struct CreateProductRequest {
 pub struct UpdateProductRequest {
     pub name: String,
     pub category: String,
+    pub low_stock_alert: Option<i64>,
     pub note: Option<String>,
 }
 

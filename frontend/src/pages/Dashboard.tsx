@@ -44,13 +44,10 @@ export default function Dashboard() {
     loadData();
   }, []);
 
-  const getIndangerMaterials = () => {
-    return materials.filter((m) => {
-      return m.low_stock_alert !== null && m.current_stock <= m.low_stock_alert;
-    });
-  };
-
-  const filteredMaterials = getIndangerMaterials();
+  const lowStockItems = [
+    ...materials.map((item) => ({ item, key: `material-${item.id}` })),
+    ...products.map((item) => ({ item, key: `product-${item.id}` })),
+  ].filter(({ item }) => item.stock_status !== "ok");
 
   return (
     <div className="space-y-10 pb-12">
@@ -98,8 +95,8 @@ export default function Dashboard() {
         <StatCard
           icon={<Package className="text-soap-wood group-hover:text-white" />}
           label="成品總量"
-          value={products.length}
-          unit="塊"
+          value={products.reduce((sum, p) => sum + p.current_stock, 0)}
+          unit="件"
           onClick={() => navigate("/products")}
         />
       </div>
@@ -121,14 +118,14 @@ export default function Dashboard() {
             <div className="divide-y divide-stone-100">
               <table className="w-full text-left border-collapse">
                 <tbody className="divide-y divide-stone-50 font-medium">
-                  {filteredMaterials.length > 0 ? (
-                    filteredMaterials.map((material) => (
-                      <LowStockRow m={material} key={material.id} />
+                  {lowStockItems.length > 0 ? (
+                    lowStockItems.map(({ item, key }) => (
+                      <LowStockRow m={item} key={key} />
                     ))
                   ) : (
                     <tr>
                       <td className="px-6 py-12 text-center text-stone-400">
-                        🎊 恭喜！目前沒有低庫存的原料！🎊
+                        🎊 恭喜！目前沒有低庫存的項目！🎊
                       </td>
                     </tr>
                   )}
@@ -203,16 +200,19 @@ function StatCard({ icon, label, value, unit, onClick }: any) {
   );
 }
 
-function LowStockRow({ m }: { m: Material }) {
+function LowStockRow({ m }: { m: Material | Product }) {
   return (
     <tr className="flex items-center justify-between p-4 hover:bg-stone-50 transition-colors">
       <td className="flex items-center gap-3">
-        <div className={`w-2 h-2 rounded-full "bg-red-500 animate-pulse"`} />
+        <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
         <span className="font-bold text-soap-stone">{m.name}</span>
       </td>
       <td className="text-left">
-        <span className="font-mono font-bold"> 應備有 {m.low_stock_alert}</span>
-        <span className="text-ms ml-1 font-bold">{m.unit}</span>
+        {m.low_stock_alert ? (
+          <span className="font-mono font-bold">
+            應備有 {m.low_stock_alert} {m.unit}
+          </span>
+        ) : null}
       </td>
       <td className="text-right text-red-600">
         <span className="font-mono font-bold">僅剩 {m.current_stock}</span>

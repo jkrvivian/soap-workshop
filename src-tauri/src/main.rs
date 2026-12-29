@@ -1,6 +1,7 @@
 mod commands;
 mod db;
 mod models;
+mod services;
 
 use tauri::Manager;
 
@@ -18,6 +19,10 @@ fn main() {
                 db::migrate::migrate(&pool)
                     .await
                     .expect("Failed to run migrations");
+                #[cfg(debug_assertions)]
+                db::migrate::seed_sample_data(&pool)
+                    .await
+                    .expect("Failed to add sample data");
                 pool
             });
 
@@ -36,12 +41,9 @@ fn main() {
             commands::product_cmd::list_products,
             commands::product_cmd::add_product,
             commands::product_cmd::update_product,
-            commands::product_cmd::get_product,
             commands::product_cmd::remove_product,
             commands::movement_cmd::list_movements,
             commands::movement_cmd::add_inventory,
-            commands::movement_cmd::add_product_inventory,
-            commands::movement_cmd::add_material_inventory,
             commands::movement_cmd::list_recent_movements,
         ])
         .run(tauri::generate_context!())

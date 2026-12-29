@@ -12,12 +12,13 @@ pub struct Material {
     pub note: Option<String>,
     pub created_at: String,
     pub deleted_at: Option<String>,
+    pub stock_status: String, // computed: 'out', 'low' or 'ok'
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct CreateMaterialRequest {
     pub name: String,
-    pub category: Option<String>,
+    pub category: String,
     pub unit: String,
     pub current_stock: f64,
     pub low_stock_alert: Option<f64>,
@@ -27,8 +28,7 @@ pub struct CreateMaterialRequest {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct UpdateMaterialRequest {
     pub name: String,
-    pub category: Option<String>,
-    pub unit: String,
+    pub category: String,
     pub low_stock_alert: Option<f64>,
     pub note: Option<String>,
 }

@@ -1,7 +1,10 @@
-use sqlx::{Row, SqlitePool, Transaction};
+use sqlx::{SqlitePool, Transaction};
+
+/// Update this when adding a migration. Newer backups are refused on restore.
+pub const LATEST_VERSION: i64 = 3;
 
 /// Migration system that tracks applied migrations and runs them incrementally
-pub async fn migrate(pool: &SqlitePool) -> anyhow::Result<(), String> {
+pub async fn migrate(pool: &SqlitePool) -> Result<(), String> {
     // Create migrations tracking table if it doesn't exist
     sqlx::query(
         r#"
@@ -24,11 +27,15 @@ pub async fn migrate(pool: &SqlitePool) -> anyhow::Result<(), String> {
         include_str!("migrations/001_initial_schema.sql"),
     )
     .await?;
-    // Add future migrations here:
-    // run_migration(pool, 2, "002_add_supplier_column", include_str!("migrations/002_add_supplier_column.sql")).await?;
-
-    // Seed test data only on fresh installations
-    seed_test_data(pool).await.map_err(|e| e.to_string())?;
+    // Version 2 is skipped: some development databases already used it for an
+    // unreleased alerts table.
+    run_migration(
+        pool,
+        3,
+        "003_add_low_stock_alert_to_products",
+        include_str!("migrations/003_add_low_stock_alert_to_products.sql"),
+    )
+    .await?;
 
     Ok(())
 }
@@ -39,7 +46,7 @@ async fn run_migration(
     version: i64,
     name: &str,
     sql: &str,
-) -> anyhow::Result<(), String> {
+) -> Result<(), String> {
     // Check if this migration has already been applied
     let applied: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM _migrations WHERE version = ?)")
@@ -78,49 +85,56 @@ async fn run_migration(
 
     Ok(())
 }
-/// Seeds initial test data for development/demo purposes
-/// Only runs if database is empty (no materials and no products)
-async fn seed_test_data(pool: &SqlitePool) -> Result<(), sqlx::Error> {
-    let materials_count: i64 = sqlx::query("SELECT COUNT(*) FROM materials")
-        .fetch_one(pool)
-        .await?
-        .get(0);
 
-    let products_count: i64 = sqlx::query("SELECT COUNT(*) FROM products")
-        .fetch_one(pool)
-        .await?
-        .get(0);
+/// Sample data for development. Never called in release builds.
+/// Only runs if the database is empty (no materials and no products).
+#[cfg(debug_assertions)]
+pub async fn seed_sample_data(pool: &SqlitePool) -> Result<(), String> {
+    use crate::models::{material::CreateMaterialRequest, product::CreateProductRequest};
+    use crate::services::items::{create_material, create_product};
 
-    // Only seed if completely empty (fresh installation)
-    if materials_count == 0 && products_count == 0 {
-        println!("Seeding initial test data...");
-
-        sqlx::query(
-            r#"
-            INSERT INTO materials (name, category, unit, current_stock, low_stock_alert, created_at) VALUES
-            ('橄欖油', '油品', 'ml', 5000, 1000, datetime('now')),
-            ('椰子油', '油品', 'ml', 3000, 500, datetime('now')),
-            ('氫氧化鈉', '添加物', 'g', 2000, 200, datetime('now')),
-            ('薰衣草精油', '精油 / 香精', 'ml', 200, 50, datetime('now'))
-            "#
-        )
-        .execute(pool)
-        .await?;
-
-        sqlx::query(
-            r#"
-            INSERT INTO products (name, category, unit, current_stock, note, created_at) VALUES
-            ('薰衣草手工皂', '沐浴', '個', 50, '100g 手工皂', datetime('now')),
-            ('橄欖油手工皂', '沐浴', '個', 30, '100g 手工皂', datetime('now')),
-            ('蜜糖燕麥皂', '沐浴', '個', 45, '100g 手工皂', datetime('now')),
-            ('活性炭皂', '沐浴', '個', 25, '100g 手工皂', datetime('now'))
-            "#,
-        )
-        .execute(pool)
-        .await?;
-
-        println!("Test data seeded successfully");
+    let has_items: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM materials) OR EXISTS(SELECT 1 FROM products)",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    if has_items {
+        return Ok(());
     }
 
+    for (name, category, stock, limit) in [
+        ("橄欖油", "油品", 5000.0, 1000.0),
+        ("椰子油", "油品", 3000.0, 500.0),
+        ("氫氧化鈉", "添加物", 2000.0, 200.0),
+        ("薰衣草精油", "精油 / 香精", 200.0, 50.0),
+    ] {
+        let material = CreateMaterialRequest {
+            name: name.into(),
+            category: category.into(),
+            unit: "g".into(),
+            current_stock: stock,
+            low_stock_alert: Some(limit),
+            note: None,
+        };
+        create_material(pool, &material).await?;
+    }
+
+    for (name, stock) in [
+        ("薰衣草手工皂", 50),
+        ("橄欖油手工皂", 30),
+        ("蜜糖燕麥皂", 45),
+        ("活性炭皂", 25),
+    ] {
+        let product = CreateProductRequest {
+            name: name.into(),
+            category: "沐浴".into(),
+            unit: "個".into(),
+            current_stock: stock,
+            low_stock_alert: Some(10),
+            note: Some("100g 手工皂".into()),
+        };
+        create_product(pool, &product).await?;
+    }
     Ok(())
 }

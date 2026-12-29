@@ -7,23 +7,19 @@ import {
   ArrowLeftRight,
   Save,
   ChevronLeft,
-  AlertTriangle,
   Trash2,
 } from "lucide-react";
 
-import {
-  Material,
-  ViewMode,
-  MovementActionType,
-  MOVEMENT_ACTION_LIST,
-  MATERIAL_UNIT_LIST,
-} from "../types/type";
+import { Material, ViewMode, MATERIAL_UNIT_LIST } from "../types/type";
 import {
   MATERIAL_FILTERS,
   MaterialFilterType,
   MATERIAL_CATEGORIES,
 } from "../types/filters";
 import { FilterButton } from "../components/FilterButton";
+import { MovementForm } from "../components/MovementForm";
+import { StockBadge } from "../components/StockBadge";
+import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
 export default function Materials() {
   // --- state management ---
@@ -36,9 +32,12 @@ export default function Materials() {
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [selectedItem, setSelectedItem] = useState<Material | null>(null);
 
+  const [isDirty, setIsDirty] = useState(false);
+
   // --- data loading ---
   const loadMaterials = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const data = await invoke<Material[]>("list_materials");
       setMaterials(data);
@@ -77,28 +76,21 @@ export default function Materials() {
     [loadMaterials],
   );
 
-  // --- keyboard shortcuts ---
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && e.key === "n") {
-        e.preventDefault();
-        setViewMode("add");
-      }
-      if (e.key === "Escape") {
-        setViewMode("list");
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  const getStatusStyle = (qty: number, safe: number | null) => {
-    const safeStock = safe ?? 0;
-    if (qty <= 0) return "text-red-600 bg-red-50 border-red-200 font-bold";
-    if (qty < safeStock)
-      return "text-orange-600 bg-orange-50 border-orange-200 font-bold";
-    return "text-stone-500 bg-stone-50 border-stone-200";
+  const openAdd = () => {
+    setSelectedItem(null);
+    setIsDirty(false);
+    setViewMode("add");
   };
+
+  const leaveForm = async () => {
+    if (viewMode === "list" || !(await confirmDiscard(isDirty))) return;
+    setIsDirty(false);
+    setViewMode("list");
+  };
+
+  useShortcuts(() => {
+    if (viewMode === "list") openAdd();
+  }, leaveForm);
 
   if (viewMode === "list") {
     return (
@@ -109,7 +101,7 @@ export default function Materials() {
             <p className="text-soap-accent">管理油脂、精油與添加物</p>
           </div>
           <button
-            onClick={() => setViewMode("add")}
+            onClick={openAdd}
             className="flex items-center gap-2 bg-soap-wood text-white px-6 py-2.5 rounded-lg shadow hover:bg-soap-stone transition-all"
           >
             <Plus size={18} /> 新增原料 (Alt+N)
@@ -172,21 +164,13 @@ export default function Materials() {
                         {m.category ?? "未分類"}
                       </td>
                       <td className="px-6 py-4 text-right font-mono font-bold">
-                        {m.current_stock.toFixed(1)}
+                        {m.current_stock}
                       </td>
                       <td className="px-6 py-4 text-sm text-soap-accent">
                         {m.unit}
                       </td>
                       <td className="px-6 py-4">
-                        <span
-                          className={`px-3 py-1 rounded-full text-xs border ${getStatusStyle(m.current_stock, m.low_stock_alert)}`}
-                        >
-                          {m.current_stock <= 0
-                            ? "缺貨"
-                            : m.current_stock < (m.low_stock_alert ?? 0)
-                              ? "低庫存"
-                              : "正常"}
-                        </span>
+                        <StockBadge status={m.stock_status} />
                       </td>
                       <td className="px-6 py-4 text-center space-x-2">
                         <button
@@ -233,7 +217,7 @@ export default function Materials() {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <button
-        onClick={() => setViewMode("list")}
+        onClick={leaveForm}
         className="flex items-center gap-1 text-soap-accent hover:text-soap-stone transition-colors font-medium"
       >
         <ChevronLeft size={20} /> 返回列表 (Esc)
@@ -248,20 +232,24 @@ export default function Materials() {
           </h2>
         </div>
 
-        <div className="p-8">
+        <div className="p-8" onChange={() => setIsDirty(true)}>
           {viewMode === "movement" ? (
             <MovementForm
               item={selectedItem!}
+              itemType="material"
               onFinish={() => {
+                setIsDirty(false);
                 setViewMode("list");
                 loadMaterials();
               }}
             />
           ) : (
             <CreateEditForm
+              key={selectedItem?.id ?? "add"}
               viewMode={viewMode}
               item={selectedItem!}
               onFinish={() => {
+                setIsDirty(false);
                 setViewMode("list");
                 loadMaterials();
               }}
@@ -270,86 +258,6 @@ export default function Materials() {
         </div>
       </div>
     </div>
-  );
-}
-
-function MovementForm({
-  item,
-  onFinish,
-}: {
-  item: Material;
-  onFinish: () => void;
-}) {
-  const [mType, setMType] = useState<MovementActionType>("in");
-  const [qty, setQty] = useState<number>(0);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    try {
-      await invoke("add_material_inventory", {
-        req: {
-          item_id: item.id,
-          item_type: "material",
-          change_amount: qty,
-          action_type: mType,
-          note: item.note,
-        },
-      });
-      onFinish();
-    } catch (err) {
-      alert(`異動失敗: ${err}`);
-    }
-  };
-
-  const isInvalid = mType === "out" && qty > item.current_stock;
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-8">
-      <div className="flex bg-stone-100 p-1.5 rounded-xl">
-        {MOVEMENT_ACTION_LIST.map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setMType(t)}
-            className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all ${mType === t ? "bg-white shadow-sm text-soap-wood" : "text-stone-400 hover:text-stone-600"}`}
-          >
-            {t === "in" && "入庫 (+)"} {t === "out" && "出庫 (-)"}{" "}
-            {t === "adj" && "校準"}
-          </button>
-        ))}
-      </div>
-
-      <div className="space-y-2 text-center">
-        <label className="block text-sm font-bold text-soap-accent uppercase tracking-widest">
-          異動數量 ({item.unit})
-        </label>
-        <input
-          type="number"
-          step="0.01"
-          required
-          value={qty ?? ""}
-          onChange={(e) => setQty(Number(e.target.value))}
-          className={`w-full text-center text-4xl font-mono font-bold bg-transparent border border-stone-200 rounded-lg focus:ring-0 ${isInvalid ? "text-red-500" : "text-soap-stone"}`}
-          placeholder="0.00"
-          autoFocus
-        />
-        {isInvalid && (
-          <p className="text-red-500 text-sm font-bold flex items-center justify-center gap-1 italic">
-            <AlertTriangle size={14} /> 警告：出庫數量超過現有庫存！
-          </p>
-        )}
-      </div>
-
-      <div className="pt-4 space-y-3">
-        <button
-          disabled={isInvalid || qty <= 0}
-          className="w-full bg-soap-stone text-white py-4 rounded-2xl font-bold shadow-lg hover:opacity-90 disabled:opacity-20 disabled:grayscale transition-all text-lg"
-        >
-          確認並更新庫存
-        </button>
-      </div>
-    </form>
   );
 }
 
@@ -373,7 +281,7 @@ function CreateEditForm({
         await invoke("add_material", {
           material: {
             name: String(payload.name),
-            category: payload.category ? String(payload.category) : null,
+            category: String(payload.category),
             unit: String(payload.unit),
             current_stock: 0,
             low_stock_alert: payload.low_stock_alert
@@ -387,8 +295,7 @@ function CreateEditForm({
           id: item?.id,
           req: {
             name: String(payload.name),
-            category: payload.category ? String(payload.category) : null,
-            unit: String(payload.unit),
+            category: String(payload.category),
             low_stock_alert: payload.low_stock_alert
               ? Number(payload.low_stock_alert)
               : null,
@@ -399,7 +306,7 @@ function CreateEditForm({
 
       onFinish();
     } catch (err) {
-      alert(`異動失敗: ${err}`);
+      alert(`儲存失敗: ${err}`);
     }
   };
 
@@ -442,7 +349,7 @@ function CreateEditForm({
           </label>
           <select
             name="unit"
-            defaultValue={item?.unit ?? "kg"}
+            defaultValue={item?.unit ?? "g"}
             disabled={viewMode === "edit"}
             className={`w-full border border-stone-200 rounded-lg ${viewMode === "edit" ? "opacity-50 cursor-not-allowed" : ""}`}
           >
@@ -460,7 +367,8 @@ function CreateEditForm({
           <input
             name="low_stock_alert"
             type="number"
-            step="0.1"
+            min="0"
+            step="any"
             defaultValue={item?.low_stock_alert ?? 0}
             className="w-full border border-stone-200 rounded-lg"
           />

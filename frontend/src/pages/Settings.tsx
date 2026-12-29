@@ -5,48 +5,24 @@ import {
   Database,
   Download,
   Upload,
-  Trash2,
   AlertCircle,
 } from "lucide-react";
 
 export default function Settings() {
   const [error, setError] = useState<string | null>(null);
 
-  const handleExportDB = async () => {
+  const run = async (command: string, failure: string) => {
+    setError(null);
     try {
-      const path = await invoke<string>("export_database");
-      console.log(`備份成功！檔案已存至：${path}`);
+      await invoke(command);
     } catch (e) {
-      setError(("備份失敗: " + e) as string);
-      console.log(`備份失敗: ${e}`);
-    } finally {
-      setError(null);
+      setError(`${failure}: ${e}`);
     }
   };
 
-  const handleExportDBExcel = async () => {
-    try {
-      const path = await invoke<string>("export_database_excel");
-      console.log(`匯出成功！檔案已存至：${path}`);
-    } catch (e) {
-      setError(("備份失敗: " + e) as string);
-      console.log(`匯出失敗: ${e}`);
-    } finally {
-      setError(null);
-    }
-  };
-
-  const handleImportDB = async () => {
-    try {
-      const path = await invoke<string>("import_database");
-      console.log(`匯入資料庫檔 ${path} 成功！`);
-    } catch (e) {
-      setError(("備份失敗: " + e) as string);
-      console.log(`匯入失敗: ${e}`);
-    } finally {
-      setError(null);
-    }
-  };
+  const handleExportDB = () => run("export_database", "備份失敗");
+  const handleExportDBExcel = () => run("export_database_excel", "匯出失敗");
+  const handleImportDB = () => run("import_database", "匯入失敗");
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 pb-12">
@@ -60,7 +36,7 @@ export default function Settings() {
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center gap-3">
           <AlertCircle className="text-red-600" size={20} />
-          <p className="text-red-600 font-medium">錯誤: {error}</p>
+          <p className="text-red-600 font-medium">{error}</p>
         </div>
       )}
 
@@ -113,19 +89,6 @@ export default function Settings() {
                 <p className="text-[10px] text-soap-accent">從備份檔還原</p>
               </div>
             </button>
-          </div>
-
-          <div className="p-4 bg-red-50 rounded-xl flex items-start gap-3 border border-red-100">
-            <Trash2 className="text-red-500 shrink-0 mt-1" size={18} />
-            <div>
-              <p className="text-sm font-bold text-red-700">危險區域</p>
-              <p className="text-xs text-red-600 opacity-80">
-                清除所有本地資料並重置系統，此動作無法復原。
-              </p>
-              <button className="mt-2 text-xs font-bold text-red-700 underline">
-                立即清除
-              </button>
-            </div>
           </div>
         </section>
       </div>

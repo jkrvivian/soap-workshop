@@ -42,9 +42,6 @@ export default function MovementRow({ m }: { m: Movement }) {
           {m.item_unit}
         </span>
       </td>
-      <td className="px-6 py-4 text-sm text-soap-wood italic font-sans uppercase">
-        {m.related_batch ?? "--"}
-      </td>
       <td className="px-6 py-4 text-sm text-soap-accent truncate max-w-[200px]">
         {m.note ?? "--"}
       </td>

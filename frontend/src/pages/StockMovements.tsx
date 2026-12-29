@@ -13,7 +13,9 @@ import {
   Calendar,
 } from "lucide-react";
 
-import { Movement } from "../types/type";
+import { Movement, quantityStep } from "../types/type";
+import { isInDayRange } from "../utils/dateRange";
+import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 import MovementRow from "../components/MovementRow";
 
 type ViewMode = "list" | "create";
@@ -42,35 +44,15 @@ export default function StockMovements() {
   }, []);
 
   const getFilteredMovements = () => {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
     return movements.filter((m) => {
-      const movementDate = new Date(m.created_at);
-      const movementDay = new Date(
-        movementDate.getFullYear(),
-        movementDate.getMonth(),
-        movementDate.getDate(),
-      );
-
       switch (filter) {
         case "today":
-          return movementDay.getTime() === today.getTime();
+          return (
+            new Date(m.created_at).toDateString() === new Date().toDateString()
+          );
 
         case "custom":
-          if (!startDate && !endDate) return true;
-
-          const start = startDate ? new Date(startDate) : null;
-          const end = endDate ? new Date(endDate) : null;
-
-          if (start && end) {
-            return movementDate >= start && movementDate <= end;
-          } else if (start) {
-            return movementDate >= start;
-          } else if (end) {
-            return movementDate <= end;
-          }
-          return true;
+          return isInDayRange(m.created_at, startDate, endDate);
 
         case "material":
           return m.item_type === "material";
@@ -86,6 +68,11 @@ export default function StockMovements() {
   };
 
   const filteredMovements = getFilteredMovements();
+
+  useShortcuts(
+    () => setViewMode("create"),
+    () => {},
+  );
 
   // --- 列表畫面 ---
   if (viewMode === "list") {
@@ -212,7 +199,6 @@ export default function StockMovements() {
                 <th className="px-6 py-4">類型</th>
                 <th className="px-6 py-4">項目名稱</th>
                 <th className="px-6 py-4 text-right">數量</th>
-                <th className="px-6 py-4">關聯批次</th>
                 <th className="px-6 py-4">備註/原因</th>
               </tr>
             </thead>
@@ -220,7 +206,7 @@ export default function StockMovements() {
               {filteredMovements.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={5}
                     className="px-6 py-12 text-center text-stone-400"
                   >
                     尚無異動紀錄
@@ -258,37 +244,43 @@ function MovementEntryForm({
   const [itemType, setItemType] = useState<"material" | "product">("material");
   const [moveType, setMoveType] = useState<"in" | "out" | "adj">("in");
   const [searchQuery, setSearchQuery] = useState("");
-  const [quantity, setQuantity] = useState<number>(0);
+  const [quantity, setQuantity] = useState("");
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [items, setItems] = useState<any[]>([]);
   const [filteredItems, setFilteredItems] = useState<any[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
-  const [relatedBatch, setRelatedBatch] = useState("");
   const [note, setNote] = useState("");
-  // const [searchQuery, setBatchSearchQuery] = useState('');
-  // const [selectedItem, setBatchSelectedItem] = useState<any>(null);  const [items, setItems] = useState<any[]>([]);
-  // const [filteredItems, setBatchFilteredItems] = useState<any[]>([]);
-  // const [loadingItems, setBatchLoadingItems] = useState(false);
 
   useEffect(() => {
+    let isStale = false; // ignore a late reply for the previous type
     const fetchItems = async () => {
       setLoadingItems(true);
       try {
         const command =
           itemType === "material" ? "list_materials" : "list_products";
         const data = await invoke<any[]>(command);
+        if (isStale) return;
         setItems(data || []);
         setFilteredItems([]);
       } catch (e) {
         console.error("Failed to load items", e);
-        setItems([]);
+        if (!isStale) setItems([]);
       } finally {
-        setLoadingItems(false);
+        if (!isStale) setLoadingItems(false);
       }
     };
 
     fetchItems();
+    return () => {
+      isStale = true;
+    };
   }, [itemType]);
+
+  const leaveForm = async () => {
+    const isDirty = Boolean(searchQuery || quantity || note);
+    if (await confirmDiscard(isDirty)) onCancel();
+  };
+  useShortcuts(() => {}, leaveForm);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -301,9 +293,9 @@ function MovementEntryForm({
         req: {
           item_id: selectedItem.id,
           item_type: itemType,
-          change_amount: quantity,
+          change_amount: Number(quantity),
           action_type: moveType,
-          note: note ?? null,
+          note: note || null,
         },
       });
       onFinish();
@@ -314,6 +306,7 @@ function MovementEntryForm({
 
   const searchOnInput = (query: string) => {
     setSearchQuery(query);
+    setSelectedItem(null);
 
     if (!query.trim()) {
       setFilteredItems([]);
@@ -324,28 +317,20 @@ function MovementEntryForm({
     setFilteredItems(filtered);
   };
 
-  useEffect(() => {
-    const fetchItems = async () => {
-      setLoadingItems(true);
-      try {
-        const command =
-          itemType === "material" ? "list_materials" : "list_products";
-        const data = await invoke<any[]>(command);
-        setItems(data);
-      } catch (e) {
-        console.error("Failed to load items", e);
-      } finally {
-        setLoadingItems(false);
-      }
-    };
-
-    fetchItems();
-  }, [itemType]);
+  const changeItemType = (type: "material" | "product") => {
+    if (type === itemType) return;
+    setItemType(type);
+    // IDs overlap between types, so a kept selection would hit the wrong item.
+    setSelectedItem(null);
+    setItems([]);
+    setSearchQuery("");
+    setFilteredItems([]);
+  };
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <button
-        onClick={onCancel}
+        onClick={leaveForm}
         className="flex items-center gap-1 text-soap-accent hover:text-soap-stone font-medium"
       >
         <ChevronLeft size={20} /> 返回紀錄列表 (Esc)
@@ -362,14 +347,14 @@ function MovementEntryForm({
           <div className="flex bg-stone-200/50 p-1 rounded-xl">
             <button
               type="button"
-              onClick={() => setItemType("material")}
+              onClick={() => changeItemType("material")}
               className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${itemType === "material" ? "bg-white text-soap-wood shadow-sm" : "text-stone-400"}`}
             >
               原料
             </button>
             <button
               type="button"
-              onClick={() => setItemType("product")}
+              onClick={() => changeItemType("product")}
               className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${itemType === "product" ? "bg-white text-soap-wood shadow-sm" : "text-stone-400"}`}
             >
               成品
@@ -434,7 +419,7 @@ function MovementEntryForm({
                 />
               </div>
               {/* list the possible items */}
-              {searchQuery && (
+              {searchQuery && !selectedItem && (
                 <div className="mt-2 border border-stone-100 rounded-lg bg-white overflow-hidden">
                   {loadingItems ? (
                     <div className="p-4 text-center text-xs text-stone-400">
@@ -459,7 +444,7 @@ function MovementEntryForm({
                           <div className="flex justify-between items-center">
                             <span>{item.name}</span>
                             <span className="text-xs text-stone-400 font-normal">
-                              {item.quantity} {item.unit || "kg"}
+                              {item.current_stock} {item.unit}
                             </span>
                           </div>
                         </li>
@@ -489,7 +474,7 @@ function MovementEntryForm({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-8 pt-4">
+            <div className="pt-4">
               <div className="space-y-2">
                 <label className="block text-sm font-bold text-soap-stone">
                   異動數量
@@ -498,31 +483,16 @@ function MovementEntryForm({
                   <input
                     type="number"
                     className="w-full text-3xl font-mono font-bold py-3 bg-transparent border-b-4 border-stone-200 focus:border-soap-wood outline-none text-soap-stone placeholder-stone-200"
-                    placeholder="0.00"
-                    onChange={(e) => setQuantity(Number(e.target.value))}
+                    placeholder="0"
+                    required
+                    min="0"
+                    step={quantityStep(selectedItem?.unit ?? "g")}
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
                   />
                   <span className="absolute right-0 bottom-4 font-bold text-soap-accent">
                     {selectedItem?.unit || "單位"}
                   </span>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-sm font-bold text-soap-stone">
-                  關聯批次 (可選)
-                </label>
-                <div className="relative">
-                  <Calendar
-                    className="absolute left-3 top-3.5 text-stone-300"
-                    size={18}
-                  />
-                  <input
-                    type="text"
-                    className="w-full pl-10 py-3 bg-stone-50 border-stone-200 rounded-xl"
-                    placeholder="例如：#20241220A"
-                    value={relatedBatch}
-                    onChange={(e) => setRelatedBatch(e.target.value)}
-                  />
                 </div>
               </div>
             </div>
@@ -546,11 +516,11 @@ function MovementEntryForm({
               type="submit"
               className="flex-1 bg-soap-wood text-white py-4 rounded-2xl font-bold text-lg shadow-lg hover:opacity-90 flex justify-center items-center gap-2 active:scale-95 transition-all"
             >
-              <Save size={20} /> 確認提交紀錄 (Enter)
+              <Save size={20} /> 確認提交紀錄
             </button>
             <button
               type="button"
-              onClick={onCancel}
+              onClick={leaveForm}
               className="px-10 py-4 border border-stone-200 rounded-2xl text-soap-accent font-bold hover:bg-stone-50"
             >
               取消
@@ -566,7 +536,7 @@ function MovementEntryForm({
           <p className="font-bold mb-1">溫馨提醒：</p>
           <ul className="list-disc list-inside space-y-0.5 opacity-80 font-medium">
             <li>如果是「校準」，系統會直接覆蓋該項目的現存總量。</li>
-            <li>出庫數量若大於現存量，系統將標記為異常。</li>
+            <li>出庫數量不可大於現存量。</li>
           </ul>
         </div>
       </div>

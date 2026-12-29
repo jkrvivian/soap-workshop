@@ -1,0 +1,269 @@
+//! Creating, listing and editing materials and products.
+
+use sqlx::SqlitePool;
+
+use crate::models::material::{CreateMaterialRequest, Material, UpdateMaterialRequest};
+use crate::models::movement::CreateMovementRequest;
+use crate::models::product::{CreateProductRequest, Product, UpdateProductRequest};
+use crate::services::stock::apply_movement;
+
+/// The one definition of "out of stock" and "low stock", for both item types.
+macro_rules! select_items {
+    ($table:literal) => {
+        concat!(
+            "SELECT *, CASE
+                WHEN current_stock <= 0 THEN 'out'
+                WHEN low_stock_alert > 0 AND current_stock <= low_stock_alert THEN 'low'
+                ELSE 'ok'
+             END AS stock_status
+             FROM ",
+            $table
+        )
+    };
+}
+
+pub const SELECT_MATERIALS: &str = select_items!("materials");
+pub const SELECT_PRODUCTS: &str = select_items!("products");
+
+fn check_name(name: &str) -> Result<&str, String> {
+    match name.trim() {
+        "" => Err("名稱不可空白".to_string()),
+        name => Ok(name),
+    }
+}
+
+fn check_limit(is_valid: bool) -> Result<(), String> {
+    is_valid
+        .then_some(())
+        .ok_or_else(|| "安全庫存量不可為負數".to_string())
+}
+
+fn check_updated(rows: u64) -> Result<(), String> {
+    (rows > 0)
+        .then_some(())
+        .ok_or_else(|| "查無此項目，可能已被刪除".to_string())
+}
+
+fn opening_stock(item_type: &str, item_id: i64, amount: f64) -> CreateMovementRequest {
+    CreateMovementRequest {
+        item_type: item_type.to_string(),
+        item_id,
+        action_type: "in".to_string(),
+        change_amount: amount,
+        note: Some("初始庫存".to_string()),
+    }
+}
+
+pub async fn list_materials(pool: &SqlitePool) -> Result<Vec<Material>, String> {
+    sqlx::query_as(&format!("{SELECT_MATERIALS} WHERE deleted_at IS NULL"))
+        .fetch_all(pool)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn list_products(pool: &SqlitePool) -> Result<Vec<Product>, String> {
+    sqlx::query_as(&format!("{SELECT_PRODUCTS} WHERE deleted_at IS NULL"))
+        .fetch_all(pool)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn create_material(
+    pool: &SqlitePool,
+    req: &CreateMaterialRequest,
+) -> Result<i64, String> {
+    let name = check_name(&req.name)?;
+    check_limit(req.low_stock_alert.unwrap_or(0.0) >= 0.0)?;
+
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let id = sqlx::query(
+        "INSERT INTO materials (name, category, unit, current_stock, low_stock_alert, note, created_at)
+         VALUES (?, ?, ?, 0, ?, ?, ?)",
+    )
+    .bind(name)
+    .bind(&req.category)
+    .bind(&req.unit)
+    .bind(req.low_stock_alert)
+    .bind(&req.note)
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?
+    .last_insert_rowid();
+
+    if req.current_stock != 0.0 {
+        apply_movement(&mut tx, &opening_stock("material", id, req.current_stock)).await?;
+    }
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
+pub async fn create_product(pool: &SqlitePool, req: &CreateProductRequest) -> Result<i64, String> {
+    let name = check_name(&req.name)?;
+    check_limit(req.low_stock_alert.unwrap_or(0) >= 0)?;
+
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let id = sqlx::query(
+        "INSERT INTO products (name, category, unit, current_stock, low_stock_alert, note, created_at)
+         VALUES (?, ?, ?, 0, ?, ?, ?)",
+    )
+    .bind(name)
+    .bind(&req.category)
+    .bind(&req.unit)
+    .bind(req.low_stock_alert)
+    .bind(&req.note)
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?
+    .last_insert_rowid();
+
+    if req.current_stock != 0 {
+        apply_movement(
+            &mut tx,
+            &opening_stock("product", id, req.current_stock as f64),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
+/// The unit is fixed once an item exists, so it is not part of an update.
+pub async fn update_material(
+    pool: &SqlitePool,
+    id: i64,
+    req: &UpdateMaterialRequest,
+) -> Result<(), String> {
+    let name = check_name(&req.name)?;
+    check_limit(req.low_stock_alert.unwrap_or(0.0) >= 0.0)?;
+    let result = sqlx::query(
+        "UPDATE materials SET name = ?, category = ?, low_stock_alert = ?, note = ?
+         WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(name)
+    .bind(&req.category)
+    .bind(req.low_stock_alert)
+    .bind(&req.note)
+    .bind(id)
+    .execute(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    check_updated(result.rows_affected())
+}
+
+pub async fn update_product(
+    pool: &SqlitePool,
+    id: i64,
+    req: &UpdateProductRequest,
+) -> Result<(), String> {
+    let name = check_name(&req.name)?;
+    check_limit(req.low_stock_alert.unwrap_or(0) >= 0)?;
+    let result = sqlx::query(
+        "UPDATE products SET name = ?, category = ?, low_stock_alert = ?, note = ?
+         WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(name)
+    .bind(&req.category)
+    .bind(req.low_stock_alert)
+    .bind(&req.note)
+    .bind(id)
+    .execute(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    check_updated(result.rows_affected())
+}
+
+pub async fn remove_material(pool: &SqlitePool, id: i64) -> Result<(), String> {
+    soft_delete(pool, "UPDATE materials SET deleted_at = ? WHERE id = ?", id).await
+}
+
+pub async fn remove_product(pool: &SqlitePool, id: i64) -> Result<(), String> {
+    soft_delete(pool, "UPDATE products SET deleted_at = ? WHERE id = ?", id).await
+}
+
+async fn soft_delete(pool: &SqlitePool, sql: &str, id: i64) -> Result<(), String> {
+    sqlx::query(sql)
+        .bind(chrono::Utc::now().to_rfc3339())
+        .bind(id)
+        .execute(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::testing::test_pool;
+
+    #[tokio::test]
+    async fn materials_can_be_edited() {
+        let (_dir, pool) = test_pool().await;
+        let mut req = CreateMaterialRequest {
+            name: " 椰子油 ".into(),
+            category: "油品".into(),
+            unit: "g".into(),
+            current_stock: 0.0,
+            low_stock_alert: None,
+            note: None,
+        };
+        let id = create_material(&pool, &req).await.unwrap();
+        let update = UpdateMaterialRequest {
+            name: "初榨椰子油".into(),
+            category: "油品".into(),
+            low_stock_alert: Some(500.0),
+            note: Some("有機".into()),
+        };
+        update_material(&pool, id, &update).await.unwrap();
+
+        let saved = &list_materials(&pool).await.unwrap()[0];
+        assert_eq!(saved.name, "初榨椰子油");
+        assert_eq!(saved.unit, "g");
+        assert_eq!(saved.low_stock_alert, Some(500.0));
+
+        assert!(update_material(&pool, 999, &update).await.is_err());
+        req.name = "  ".into();
+        assert!(create_material(&pool, &req).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn stock_status_uses_one_rule() {
+        let (_dir, pool) = test_pool().await;
+        for (stock, limit, expected) in [
+            (0, None, "out"),
+            (5, Some(5), "low"),
+            (6, Some(5), "ok"),
+            (1, None, "ok"),
+            (1, Some(0), "ok"),
+        ] {
+            let req = CreateProductRequest {
+                name: "皂".into(),
+                category: "沐浴".into(),
+                unit: "個".into(),
+                current_stock: stock,
+                low_stock_alert: limit,
+                note: None,
+            };
+            let id = create_product(&pool, &req).await.unwrap();
+            let products = list_products(&pool).await.unwrap();
+            let saved = products.iter().find(|p| p.id == id).unwrap();
+            assert_eq!(saved.stock_status, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_opening_stock_creates_nothing() {
+        let (_dir, pool) = test_pool().await;
+        let req = CreateProductRequest {
+            name: "皂".into(),
+            category: "沐浴".into(),
+            unit: "個".into(),
+            current_stock: -1,
+            low_stock_alert: None,
+            note: None,
+        };
+        assert!(create_product(&pool, &req).await.is_err());
+        assert!(list_products(&pool).await.unwrap().is_empty());
+    }
+}

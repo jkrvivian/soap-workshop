@@ -1,79 +1,129 @@
-use chrono::DateTime;
-use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
+use chrono::{DateTime, Local};
+use rust_xlsxwriter::{ExcelDateTime, Format, Workbook, Worksheet};
 use sqlx::SqlitePool;
-use tauri::{Manager, State};
-use tauri_plugin_dialog::{DialogExt, FilePath};
+use tauri::State;
+use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons};
 
+use crate::db::connection;
 use crate::models::material::Material;
 use crate::models::movement::Movement;
 use crate::models::product::Product;
+use crate::services::{backup, items};
 
+/// Shows a time from the database in the computer's time zone.
+fn local_time(value: &str) -> Option<DateTime<Local>> {
+    DateTime::parse_from_rfc3339(value)
+        .ok()
+        .map(|t| t.with_timezone(&Local))
+}
+
+/// Writes a timestamp as an Excel date in local time. Excel dates carry no zone.
+fn write_time(
+    worksheet: &mut Worksheet,
+    row: u32,
+    col: u16,
+    value: &str,
+    format: &Format,
+) -> Result<(), String> {
+    let date = local_time(value)
+        .and_then(|t| ExcelDateTime::from_timestamp(t.naive_local().and_utc().timestamp()).ok());
+    match date {
+        Some(date) => worksheet.write_datetime_with_format(row, col, date, format),
+        None => worksheet.write_string(row, col, value),
+    }
+    .map(|_| ())
+    .map_err(|e| format!("Failed to write cell: {}", e))
+}
+
+/// Returns `None` if the user cancels.
 #[tauri::command]
 pub async fn export_database(
     app: tauri::AppHandle,
     pool: State<'_, SqlitePool>,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     let backup_path = app
         .dialog()
         .file()
         .add_filter("Database", &["db"])
-        .set_file_name(&format!(
+        .set_file_name(format!(
             "soap-backup_{}.db",
-            chrono::Utc::now().format("%Y%m%d_%H%M%S")
+            Local::now().format("%Y%m%d_%H%M%S")
         ))
         .blocking_save_file();
 
-    let backup_path = match backup_path {
-        Some(FilePath::Path(p)) => p,
-        _ => return Err("No file path selected".to_string()),
+    let Some(FilePath::Path(backup_path)) = backup_path else {
+        return Ok(None);
     };
 
-    // Use VACUUM INTO to create a clean backup copy
-    let sql = format!("VACUUM INTO '{}'", backup_path.display());
-    sqlx::query(&sql)
-        .execute(&*pool)
-        .await
-        .map_err(|e| e.to_string())?;
+    backup::backup_to(&pool, &backup_path).await?;
 
     app.dialog()
         .message(format!("{} 資料庫匯出成功!", backup_path.display()))
         .title("匯出成功")
         .blocking_show();
 
-    Ok(backup_path.display().to_string())
+    Ok(Some(backup_path.display().to_string()))
 }
 
+/// Checks the chosen file, asks for confirmation, keeps a copy of the current
+/// data, then swaps the files and restarts. Returns early if the user cancels.
 #[tauri::command]
 pub async fn import_database(
     app: tauri::AppHandle,
     pool: State<'_, SqlitePool>,
-) -> Result<String, String> {
+) -> Result<(), String> {
     let import_path = app
         .dialog()
         .file()
         .add_filter("Database", &["db"])
         .blocking_pick_file();
 
-    let import_path = match import_path {
-        Some(FilePath::Path(p)) => p,
-        _ => return Err("No file path selected".to_string()),
+    let Some(FilePath::Path(import_path)) = import_path else {
+        return Ok(());
     };
 
-    pool.close().await;
+    let live = connection::database_path(&app).map_err(|e| e.to_string())?;
+    let staged = live.with_file_name("soap.db.restore");
+    let info = backup::stage_restore(&import_path, &staged).await?;
 
-    // Get the app database path
-    let mut db_path = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    db_path.push("soap.db");
-
-    // Copy the imported file to the app database location
-    std::fs::copy(&import_path, &db_path).map_err(|e| format!("Failed to copy database: {}", e))?;
-
-    app.dialog()
+    let last_movement = info
+        .last_movement
+        .as_deref()
+        .and_then(local_time)
+        .map_or("無".to_string(), |t| {
+            t.format("%Y-%m-%d %H:%M").to_string()
+        });
+    let confirmed = app
+        .dialog()
         .message(format!(
-            "{} 資料庫匯入成功,\n 應用程式將在按下 OK 後重新啟動",
-            import_path.display()
+            "備份檔內容：原料 {} 種、產品 {} 種\n最後異動：{}\n\n\
+             匯入後會取代目前的所有資料（目前資料會先自動備份），程式將重新啟動。確定要匯入嗎？",
+            info.materials, info.products, last_movement
         ))
-        .title("匯入成功")
+        .title("確認匯入")
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show();
+    if !confirmed {
+        return backup::discard_staged(&staged);
+    }
+
+    let backups = live.with_file_name("backups");
+    std::fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
+    let safety_copy = backups.join(format!(
+        "before-restore_{}.db",
+        Local::now().format("%Y%m%d_%H%M%S")
+    ));
+
+    let (title, message) = match backup::swap_in(&pool, &staged, &live, &safety_copy).await {
+        Ok(()) => (
+            "匯入成功",
+            format!("匯入前的資料已備份至：\n{}", safety_copy.display()),
+        ),
+        Err(e) => ("匯入失敗", format!("{e}\n目前的資料沒有變更。")),
+    };
+    app.dialog()
+        .message(format!("{message}\n\n按下 OK 後程式將重新啟動。"))
+        .title(title)
         .blocking_show();
 
     app.restart();
@@ -83,20 +133,20 @@ pub async fn import_database(
 pub async fn export_database_excel(
     app: tauri::AppHandle,
     pool: State<'_, SqlitePool>,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     let export_file = app
         .dialog()
         .file()
         .add_filter("Excel", &["xlsx"])
-        .set_file_name(&format!(
+        .set_file_name(format!(
             "soap-export_{}.xlsx",
-            chrono::Utc::now().format("%Y%m%d_%H%M%S")
+            Local::now().format("%Y%m%d_%H%M%S")
         ))
         .blocking_save_file();
 
     let export_path = match export_file {
         Some(FilePath::Path(p)) => p.display().to_string(),
-        _ => return Err("No file path selected".to_string()),
+        _ => return Ok(None),
     };
 
     let mut workbook = Workbook::new();
@@ -119,11 +169,11 @@ pub async fn export_database_excel(
         .title("匯出成功")
         .blocking_show();
 
-    Ok(export_path)
+    Ok(Some(export_path))
 }
 
 async fn export_materials_excel(workbook: &mut Workbook, pool: &SqlitePool) -> Result<(), String> {
-    let materials: Vec<Material> = sqlx::query_as("SELECT * FROM materials")
+    let materials: Vec<Material> = sqlx::query_as(items::SELECT_MATERIALS)
         .fetch_all(pool)
         .await
         .map_err(|e| format!("Failed to fetch materials: {}", e))?;
@@ -136,7 +186,7 @@ async fn export_materials_excel(workbook: &mut Workbook, pool: &SqlitePool) -> R
     let header_format = Format::new().set_bold();
     let datetime_format = Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
 
-    let headers = vec![
+    let headers = [
         "ID",
         "名稱",
         "分類",
@@ -179,35 +229,13 @@ async fn export_materials_excel(workbook: &mut Workbook, pool: &SqlitePool) -> R
         }
 
         worksheet
-            .write_string(row, 6, &material.note.clone().unwrap_or_default())
+            .write_string(row, 6, material.note.clone().unwrap_or_default())
             .map_err(|e| format!("Failed to write cell: {}", e))?;
 
-        // Parse and write created_at as datetime
-        if let Ok(dt) = DateTime::parse_from_rfc3339(&material.created_at) {
-            if let Ok(created_time) = ExcelDateTime::from_timestamp(dt.timestamp()) {
-                worksheet
-                    .write_datetime_with_format(row, 7, created_time, &datetime_format)
-                    .map_err(|e| format!("Failed to write cell: {}", e))?;
-            };
-        } else {
-            worksheet
-                .write_string(row, 7, &material.created_at)
-                .map_err(|e| format!("Failed to write cell: {}", e))?;
-        }
+        write_time(worksheet, row, 7, &material.created_at, &datetime_format)?;
 
-        // Write deleted_at as datetime if exists
         if let Some(deleted) = &material.deleted_at {
-            if let Ok(dt) = DateTime::parse_from_rfc3339(deleted) {
-                if let Ok(excel_dt) = ExcelDateTime::from_timestamp(dt.timestamp()) {
-                    worksheet
-                        .write_datetime_with_format(row, 8, excel_dt, &datetime_format)
-                        .map_err(|e| format!("Failed to write cell: {}", e))?;
-                };
-            } else {
-                worksheet
-                    .write_string(row, 8, deleted)
-                    .map_err(|e| format!("Failed to write cell: {}", e))?;
-            }
+            write_time(worksheet, row, 8, deleted, &datetime_format)?;
         }
     }
 
@@ -231,7 +259,7 @@ async fn export_materials_excel(workbook: &mut Workbook, pool: &SqlitePool) -> R
 }
 
 async fn export_products_excel(workbook: &mut Workbook, pool: &SqlitePool) -> Result<(), String> {
-    let products: Vec<Product> = sqlx::query_as("SELECT * FROM products")
+    let products: Vec<Product> = sqlx::query_as(items::SELECT_PRODUCTS)
         .fetch_all(pool)
         .await
         .map_err(|e| format!("Failed to fetch products: {}", e))?;
@@ -244,7 +272,7 @@ async fn export_products_excel(workbook: &mut Workbook, pool: &SqlitePool) -> Re
     let header_format = Format::new().set_bold();
     let datetime_format = Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
 
-    let headers = vec![
+    let headers = [
         "ID",
         "名稱",
         "分類",
@@ -279,35 +307,13 @@ async fn export_products_excel(workbook: &mut Workbook, pool: &SqlitePool) -> Re
             .write_number(row, 4, product.current_stock as f64)
             .map_err(|e| format!("Failed to write cell: {}", e))?;
         worksheet
-            .write_string(row, 5, &product.note.clone().unwrap_or_default())
+            .write_string(row, 5, product.note.clone().unwrap_or_default())
             .map_err(|e| format!("Failed to write cell: {}", e))?;
 
-        // Write created_at as datetime
-        if let Ok(dt) = DateTime::parse_from_rfc3339(&product.created_at) {
-            if let Ok(created_time) = ExcelDateTime::from_timestamp(dt.timestamp()) {
-                worksheet
-                    .write_datetime_with_format(row, 6, created_time, &datetime_format)
-                    .map_err(|e| format!("Failed to write cell: {}", e))?;
-            };
-        } else {
-            worksheet
-                .write_string(row, 6, &product.created_at)
-                .map_err(|e| format!("Failed to write cell: {}", e))?;
-        }
+        write_time(worksheet, row, 6, &product.created_at, &datetime_format)?;
 
-        // Write deleted_at as datetime if exists
         if let Some(deleted) = &product.deleted_at {
-            if let Ok(dt) = DateTime::parse_from_rfc3339(deleted) {
-                if let Ok(deleted_time) = ExcelDateTime::from_timestamp(dt.timestamp()) {
-                    worksheet
-                        .write_datetime(row, 7, deleted_time)
-                        .map_err(|e| format!("Failed to write cell: {}", e))?;
-                };
-            } else {
-                worksheet
-                    .write_string(row, 7, deleted)
-                    .map_err(|e| format!("Failed to write cell: {}", e))?;
-            }
+            write_time(worksheet, row, 7, deleted, &datetime_format)?;
         }
     }
 
@@ -351,7 +357,7 @@ async fn export_movements_excel(workbook: &mut Workbook, pool: &SqlitePool) -> R
     let header_format = Format::new().set_bold();
     let datetime_format = Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
 
-    let headers = vec![
+    let headers = [
         "ID",
         "項目ID",
         "項目類型",
@@ -401,21 +407,10 @@ async fn export_movements_excel(workbook: &mut Workbook, pool: &SqlitePool) -> R
             .write_string(row, 8, &movement.action_type)
             .map_err(|e| format!("Failed to write cell: {}", e))?;
         worksheet
-            .write_string(row, 9, &movement.note.clone().unwrap_or_default())
+            .write_string(row, 9, movement.note.clone().unwrap_or_default())
             .map_err(|e| format!("Failed to write cell: {}", e))?;
 
-        // Write created_at as datetime
-        if let Ok(dt) = DateTime::parse_from_rfc3339(&movement.created_at) {
-            if let Ok(created_time) = ExcelDateTime::from_timestamp(dt.timestamp()) {
-                worksheet
-                    .write_datetime_with_format(row, 10, created_time, &datetime_format)
-                    .map_err(|e| format!("Failed to write cell: {}", e))?;
-            };
-        } else {
-            worksheet
-                .write_string(row, 10, &movement.created_at)
-                .map_err(|e| format!("Failed to write cell: {}", e))?;
-        }
+        write_time(worksheet, row, 10, &movement.created_at, &datetime_format)?;
     }
 
     worksheet
