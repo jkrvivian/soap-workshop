@@ -303,3 +303,33 @@ export interface DeletedItem {
   current_stock: number;
   deleted_at: string;
 }
+
+export interface ProductResult {
+  name: string;
+  unit: string;
+  made: number;
+  sold: number;
+  revenue: number;
+  unit_cost: number | null;
+}
+
+export interface Report {
+  first_year: number;
+  months: {
+    month: number;
+    finished: number;
+    failed: number;
+    made: number;
+    sold: number;
+    revenue: number;
+    purchases: number;
+  }[];
+  products: ProductResult[];
+  materials: {
+    name: string;
+    unit: string;
+    used: number;
+    wasted: number;
+    avg_unit_cost: number | null;
+  }[];
+}

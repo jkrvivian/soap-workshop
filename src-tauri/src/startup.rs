@@ -151,7 +151,8 @@ mod tests {
             "CREATE TABLE _migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT);
              INSERT INTO _migrations VALUES (1, '001_initial_schema', 'now');
              INSERT INTO materials (name, category, unit, current_stock, low_stock_alert, created_at)
-             VALUES ('橄欖油', '油品', 'kg', 2.5, 1, 'now');",
+             VALUES ('橄欖油', '油品', 'kg', 2.5, 1, 'now'),
+                    ('精油', '精油 / 香精', 'ml', 7, 1, 'now');",
         )
         .execute(&pool)
         .await
@@ -163,8 +164,12 @@ mod tests {
             migrate::applied_version(&pool).await,
             Ok(Some(migrate::LATEST_VERSION))
         );
-        let oil = &crate::services::items::list_materials(&pool).await.unwrap()[0];
-        assert_eq!((oil.unit.as_str(), oil.current_stock), ("g", 2500.0));
+        let materials = crate::services::items::list_materials(&pool).await.unwrap();
+        let stock: Vec<_> = materials
+            .iter()
+            .map(|m| (m.unit.as_str(), m.current_stock))
+            .collect();
+        assert_eq!(stock, [("g", 2500.0), ("mL", 7.0)]);
         pool.close().await;
         assert!(files(&backup_folder(&live))[0].starts_with("before-upgrade_v1_"));
     }

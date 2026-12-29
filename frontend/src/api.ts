@@ -17,6 +17,7 @@ import {
   Order,
   Product,
   Recipe,
+  Report,
   Supplier,
 } from "./types/type";
 
@@ -38,6 +39,8 @@ export const api = {
   listSuppliers: () => invoke<Supplier[]>("list_suppliers"),
   saveSupplier: (id: number | null, req: NewSupplier) =>
     invoke<number>("save_supplier", { id, req }),
+  yearlyReport: (year: number) => invoke<Report>("yearly_report", { year }),
+
   setSupplierArchived: (id: number, archived: boolean) =>
     invoke("set_supplier_archived", { id, archived }),
 

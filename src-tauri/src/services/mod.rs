@@ -6,6 +6,7 @@ pub mod items;
 pub mod lots;
 pub mod orders;
 pub mod recipes;
+pub mod reports;
 pub mod settings;
 pub mod stock;
 pub mod suppliers;

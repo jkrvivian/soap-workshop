@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { AmountTable } from "../components/AmountTable";
 import { CuringBar } from "../components/CuringBar";
@@ -207,6 +207,7 @@ function BatchRow({
   batch: Batch;
   children?: React.ReactNode;
 }) {
+  const navigate = useNavigate();
   return (
     <details className="border-b border-stone-100 last:border-0">
       <summary className="px-6 py-4 flex items-center gap-4 cursor-pointer hover:bg-stone-50">
@@ -259,6 +260,14 @@ function BatchRow({
           </p>
         )}
         {b.note && <p className="whitespace-pre-wrap">{b.note}</p>}
+        {["curing", "finished"].includes(b.status) && (
+          <button
+            className={secondaryButton}
+            onClick={() => navigate(`/batches/${b.id}/labels`)}
+          >
+            列印標籤
+          </button>
+        )}
       </div>
     </details>
   );

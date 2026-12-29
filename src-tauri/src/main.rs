@@ -109,6 +109,7 @@ fn main() {
             commands::order_cmd::cancel_order,
             commands::order_cmd::add_payment,
             commands::order_cmd::void_payment,
+            commands::report_cmd::yearly_report,
             commands::supplier_cmd::list_suppliers,
             commands::supplier_cmd::save_supplier,
             commands::supplier_cmd::set_supplier_archived,

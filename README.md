@@ -8,6 +8,7 @@ Chinese.
 - **Production:** recipes, and batches from the first pour through curing to stock
 - **Sales:** customers and their history, orders, and payments that come later
 - **Purchasing:** suppliers, cost per bar, and warnings before materials expire
+- **Overview:** yearly figures and margins, a shopping list, and printed labels
 
 Built with Tauri 2, React and SQLite.
 
@@ -52,6 +53,8 @@ Smart App Control may block it completely; check this on the studio PC.
 - [ ] Add, edit and move stock, typing with a Chinese input method
 - [ ] Make a batch from a recipe, finish it and check the stock
 - [ ] Take an order, deliver it, record a part payment, then cancel it
+- [ ] Print a sheet of labels and the shopping list
+- [ ] Export to Excel and open the file
 - [ ] Settings: choose a second backup folder and find the copy in it
 - [ ] Back up, change something, restore, and see the change undone
 - [ ] Install over the previous version and find the data intact

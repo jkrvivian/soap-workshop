@@ -280,10 +280,10 @@ export default function Dashboard() {
               <AlertTriangle className="text-red-500" size={20} /> 低庫存提醒
             </h2>
             <button
-              onClick={() => navigate("/materials")}
+              onClick={() => navigate("/shopping")}
               className="text-xs font-bold text-soap-wood hover:underline flex items-center"
             >
-              查看全部 <ChevronRight size={14} />
+              採購清單 <ChevronRight size={14} />
             </button>
           </div>
           <div className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">

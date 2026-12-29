@@ -10,6 +10,7 @@ SET current_stock = current_stock * 1000,
     low_stock_alert = low_stock_alert * 1000,
     unit = CASE unit WHEN 'kg' THEN 'g' ELSE 'mL' END
 WHERE unit IN ('kg', 'L');
+UPDATE materials SET unit = 'mL' WHERE unit = 'ml'; -- early sample data
 
 CREATE TABLE recipes (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
