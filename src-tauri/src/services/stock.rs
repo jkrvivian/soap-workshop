@@ -1,12 +1,23 @@
 //! Stock rules. Every stock change goes through `apply_movement`, so
 //! `current_stock` always matches the movement history.
 
-use sqlx::SqliteConnection;
+use sqlx::{SqliteConnection, SqlitePool};
 
-use crate::models::movement::CreateMovementRequest;
+use crate::models::movement::{Movement, NewMovement};
+
+const REASONS: [&str; 8] = [
+    "opening",
+    "purchase",
+    "production",
+    "sale",
+    "gift",
+    "waste",
+    "correction",
+    "other",
+];
 
 /// Absorbs floating point noise such as 0.1 + 0.2.
-fn round(value: f64) -> f64 {
+pub fn round(value: f64) -> f64 {
     (value * 1_000_000.0).round() / 1_000_000.0
 }
 
@@ -14,21 +25,24 @@ fn round(value: f64) -> f64 {
 /// Call it inside a transaction: it updates the item and writes the log.
 pub async fn apply_movement(
     conn: &mut SqliteConnection,
-    req: &CreateMovementRequest,
+    req: &NewMovement<'_>,
 ) -> Result<f64, String> {
-    let (select_stock, update_stock) = match req.item_type.as_str() {
+    let (select_stock, update_stock) = match req.item_type {
         "material" => (
-            "SELECT current_stock FROM materials WHERE id = ? AND deleted_at IS NULL",
+            "SELECT name, current_stock FROM materials WHERE id = ? AND deleted_at IS NULL",
             "UPDATE materials SET current_stock = ? WHERE id = ?",
         ),
         "product" => (
-            "SELECT CAST(current_stock AS REAL) FROM products WHERE id = ? AND deleted_at IS NULL",
+            "SELECT name, CAST(current_stock AS REAL) FROM products WHERE id = ? AND deleted_at IS NULL",
             "UPDATE products SET current_stock = ? WHERE id = ?",
         ),
         _ => return Err("不明的項目類型".to_string()),
     };
 
-    let amount = req.change_amount;
+    if req.reason.is_some_and(|r| !REASONS.contains(&r)) {
+        return Err("不明的異動原因".to_string());
+    }
+    let amount = req.amount;
     if !amount.is_finite() || amount < 0.0 {
         return Err("數量不可為負數".to_string());
     }
@@ -36,14 +50,14 @@ pub async fn apply_movement(
         return Err("產品數量必須是整數".to_string());
     }
 
-    let old_stock: f64 = sqlx::query_scalar(select_stock)
+    let (name, old_stock): (String, f64) = sqlx::query_as(select_stock)
         .bind(req.item_id)
         .fetch_optional(&mut *conn)
         .await
         .map_err(|e| e.to_string())?
         .ok_or("查無此項目，可能已被刪除")?;
 
-    let new_stock = match req.action_type.as_str() {
+    let new_stock = match req.action_type {
         "in" | "out" if amount == 0.0 => return Err("數量必須大於 0".to_string()),
         "in" => round(old_stock + amount),
         "out" => round(old_stock - amount),
@@ -51,21 +65,26 @@ pub async fn apply_movement(
         _ => return Err("不明的異動類型".to_string()),
     };
     if new_stock < 0.0 {
-        return Err(format!("庫存不足：現有 {old_stock}，無法出庫 {amount}"));
+        return Err(format!(
+            "「{name}」庫存不足：現有 {old_stock}，需要 {amount}"
+        ));
     }
 
     sqlx::query(
         "INSERT INTO inventory_logs
-         (item_id, item_type, action_type, change_amount, old_stock, new_stock, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+         (item_id, item_type, action_type, change_amount, old_stock, new_stock,
+          reason, batch_id, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(req.item_id)
-    .bind(&req.item_type)
-    .bind(&req.action_type)
+    .bind(req.item_type)
+    .bind(req.action_type)
     .bind(amount)
     .bind(old_stock)
     .bind(new_stock)
-    .bind(req.note.as_deref().map(str::trim).filter(|n| !n.is_empty()))
+    .bind(req.reason)
+    .bind(req.batch_id)
+    .bind(req.note.map(str::trim).filter(|n| !n.is_empty()))
     .bind(chrono::Utc::now().to_rfc3339())
     .execute(&mut *conn)
     .await
@@ -81,14 +100,36 @@ pub async fn apply_movement(
     Ok(new_stock)
 }
 
+/// Newest first. `None` returns everything.
+pub async fn list_movements(
+    pool: &SqlitePool,
+    limit: Option<i64>,
+) -> Result<Vec<Movement>, String> {
+    sqlx::query_as(
+        "SELECT il.*, b.batch_no,
+            COALESCE(m.name, p.name) AS item_name,
+            COALESCE(m.unit, p.unit) AS item_unit
+         FROM inventory_logs il
+         LEFT JOIN materials m ON il.item_type = 'material' AND il.item_id = m.id
+         LEFT JOIN products p ON il.item_type = 'product' AND il.item_id = p.id
+         LEFT JOIN production_batches b ON b.id = il.batch_id
+         ORDER BY il.id DESC
+         LIMIT ?",
+    )
+    .bind(limit.unwrap_or(-1)) // SQLite reads a negative limit as none
+    .fetch_all(pool)
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::db::testing::test_pool;
     use crate::models::material::CreateMaterialRequest;
+    use crate::models::movement::CreateMovementRequest;
     use crate::models::product::CreateProductRequest;
     use crate::services::items;
-    use sqlx::SqlitePool;
 
     fn movement(item_type: &str, id: i64, action: &str, amount: f64) -> CreateMovementRequest {
         CreateMovementRequest {
@@ -96,13 +137,14 @@ mod tests {
             item_id: id,
             action_type: action.into(),
             change_amount: amount,
+            reason: None,
             note: None,
         }
     }
 
     async fn apply(pool: &SqlitePool, req: CreateMovementRequest) -> Result<f64, String> {
         let mut tx = pool.begin().await.unwrap();
-        let result = apply_movement(&mut tx, &req).await?;
+        let result = apply_movement(&mut tx, &req.as_movement()).await?;
         tx.commit().await.unwrap();
         Ok(result)
     }

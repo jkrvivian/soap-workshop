@@ -9,9 +9,20 @@ import {
   ArrowUpRight,
   ChevronRight,
   Beaker,
+  Factory,
 } from "lucide-react";
 
-import { BackupStatus, Movement, Material, Product } from "../types/type";
+import { api } from "../api";
+import { CuringBar } from "../components/CuringBar";
+import { primaryButton } from "../components/ui";
+import {
+  BackupStatus,
+  Batch,
+  Movement,
+  Material,
+  Product,
+} from "../types/type";
+import { formatQty, today } from "../utils/format";
 import MovementRow from "../components/MovementRow";
 
 export default function Dashboard() {
@@ -21,6 +32,7 @@ export default function Dashboard() {
   const [products, setProducts] = useState<Product[]>([]);
   const [recentMovements, setRecentMovements] = useState<Movement[]>([]);
 
+  const [batches, setBatches] = useState<Batch[]>([]);
   const [backupWarning, setBackupWarning] = useState<string | null>(null);
 
   const navigate = useNavigate();
@@ -34,6 +46,7 @@ export default function Dashboard() {
       setProducts(products);
       const movements = await invoke<Movement[]>("list_recent_movements");
       setRecentMovements(movements);
+      setBatches(await api.listBatches());
       const backup = await invoke<BackupStatus>("get_backup_status");
       setBackupWarning(backup.warning);
     } catch (e) {
@@ -47,6 +60,9 @@ export default function Dashboard() {
   useEffect(() => {
     loadData();
   }, []);
+
+  const curing = batches.filter((b) => b.status === "curing");
+  const readyCount = curing.filter((b) => b.ready_on! <= today()).length;
 
   const lowStockItems = [
     ...materials.map((item) => ({ item, key: `material-${item.id}` })),
@@ -76,6 +92,12 @@ export default function Dashboard() {
             className="flex items-center gap-2 bg-white border border-stone-200 px-5 py-2.5 rounded-xl text-sm font-bold text-soap-stone shadow-sm hover:bg-stone-50 transition-all"
           >
             <Activity size={16} /> 快速紀錄異動
+          </button>
+          <button
+            onClick={() => navigate("/batches", { state: { create: true } })}
+            className={primaryButton}
+          >
+            <Factory size={16} /> 開始製作
           </button>
         </div>
       </div>
@@ -115,9 +137,48 @@ export default function Dashboard() {
           unit="件"
           onClick={() => navigate("/products")}
         />
+        <StatCard
+          icon={<Factory className="text-soap-wood group-hover:text-white" />}
+          label="熟成中"
+          value={curing.length}
+          unit="批"
+          onClick={() => navigate("/batches")}
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        {curing.length > 0 && (
+          <section className="lg:col-span-2 space-y-4">
+            <div className="flex items-center justify-between px-2">
+              <h2 className="text-lg font-bold text-soap-stone flex items-center gap-2">
+                <Factory className="text-soap-wood" size={20} />
+                {readyCount > 0 ? `${readyCount} 批可以入庫` : "熟成進度"}
+              </h2>
+              <button
+                onClick={() => navigate("/batches")}
+                className="text-xs font-bold text-soap-wood hover:underline flex items-center"
+              >
+                前往生產批次 <ChevronRight size={14} />
+              </button>
+            </div>
+            <ul className="bg-white rounded-2xl shadow-sm border border-stone-200 divide-y divide-stone-100">
+              {curing.map((b) => (
+                <li key={b.id} className="p-4 flex items-center gap-4">
+                  <span className="font-mono font-bold w-28">{b.batch_no}</span>
+                  <span className="font-bold flex-1">
+                    {b.product_name}{" "}
+                    <span className="font-normal text-soap-accent">
+                      {formatQty(b.planned_qty, b.product_unit)}
+                    </span>
+                  </span>
+                  <span className="w-64">
+                    <CuringBar batch={b} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <section className="lg:col-span-2 space-y-4">
           <div className="flex items-center justify-between px-2">
             <h2 className="text-lg font-bold text-soap-stone flex items-center gap-2">
@@ -226,12 +287,14 @@ function LowStockRow({ m }: { m: Material | Product }) {
       <td className="text-left">
         {m.low_stock_alert ? (
           <span className="font-mono font-bold">
-            應備有 {m.low_stock_alert} {m.unit}
+            應備有 {formatQty(m.low_stock_alert, m.unit)}
           </span>
         ) : null}
       </td>
       <td className="text-right text-red-600">
-        <span className="font-mono font-bold">僅剩 {m.current_stock}</span>
+        <span className="font-mono font-bold">
+          僅剩 {formatQty(m.current_stock)}
+        </span>
         <span className="text-ms ml-1 font-bold">{m.unit}</span>
       </td>
     </tr>

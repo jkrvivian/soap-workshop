@@ -90,6 +90,15 @@ fn main() {
             commands::movement_cmd::list_movements,
             commands::movement_cmd::add_inventory,
             commands::movement_cmd::list_recent_movements,
+            commands::recipe_cmd::list_recipes,
+            commands::recipe_cmd::save_recipe,
+            commands::recipe_cmd::archive_recipe,
+            commands::batch_cmd::list_batches,
+            commands::batch_cmd::create_batch,
+            commands::batch_cmd::start_batch,
+            commands::batch_cmd::finish_batch,
+            commands::batch_cmd::fail_batch,
+            commands::batch_cmd::cancel_batch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

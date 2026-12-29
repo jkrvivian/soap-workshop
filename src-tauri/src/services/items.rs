@@ -3,9 +3,12 @@
 use sqlx::SqlitePool;
 
 use crate::models::material::{CreateMaterialRequest, Material, UpdateMaterialRequest};
-use crate::models::movement::CreateMovementRequest;
+use crate::models::movement::NewMovement;
 use crate::models::product::{CreateProductRequest, Product, UpdateProductRequest};
 use crate::services::stock::apply_movement;
+
+/// Base units. Larger ones, such as kg, only exist on screen.
+const MATERIAL_UNITS: [&str; 5] = ["g", "mL", "個", "張", "捲"];
 
 /// The one definition of "out of stock" and "low stock", for both item types.
 macro_rules! select_items {
@@ -26,7 +29,7 @@ macro_rules! select_items {
 pub const SELECT_MATERIALS: &str = select_items!("materials", "");
 pub const SELECT_PRODUCTS: &str = select_items!("products", "");
 
-fn check_name(name: &str) -> Result<&str, String> {
+pub fn check_name(name: &str) -> Result<&str, String> {
     match name.trim() {
         "" => Err("名稱不可空白".to_string()),
         name => Ok(name),
@@ -45,13 +48,14 @@ fn check_updated(rows: u64) -> Result<(), String> {
         .ok_or_else(|| "查無此項目，可能已被刪除".to_string())
 }
 
-fn opening_stock(item_type: &str, item_id: i64, amount: f64) -> CreateMovementRequest {
-    CreateMovementRequest {
-        item_type: item_type.to_string(),
+fn opening_stock(item_type: &str, item_id: i64, amount: f64) -> NewMovement<'_> {
+    NewMovement {
+        item_type,
         item_id,
-        action_type: "in".to_string(),
-        change_amount: amount,
-        note: Some("初始庫存".to_string()),
+        action_type: "in",
+        amount,
+        reason: Some("opening"),
+        ..Default::default()
     }
 }
 
@@ -75,6 +79,12 @@ pub async fn create_material(
 ) -> Result<i64, String> {
     let name = check_name(&req.name)?;
     check_limit(req.low_stock_alert.unwrap_or(0.0) >= 0.0)?;
+    if !MATERIAL_UNITS.contains(&req.unit.as_str()) {
+        return Err("不支援的單位".to_string());
+    }
+    if req.category == "油品" && req.unit != "g" {
+        return Err("油品以重量計算，單位必須是 g".to_string());
+    }
 
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
     let id = sqlx::query(
@@ -176,10 +186,54 @@ pub async fn update_product(
 }
 
 pub async fn remove_material(pool: &SqlitePool, id: i64) -> Result<(), String> {
+    let recipe: Option<String> = sqlx::query_scalar(
+        "SELECT r.name FROM recipe_items i JOIN recipes r ON r.id = i.recipe_id
+         WHERE i.material_id = ? AND r.archived_at IS NULL LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Some(name) = recipe {
+        return Err(format!("配方「{name}」使用這個原料，請先修改或封存配方"));
+    }
+    let in_batch: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM batch_materials i
+         JOIN production_batches b ON b.id = i.batch_id
+         WHERE i.material_id = ? AND i.actual_qty IS NULL AND b.status IN ('planned', 'curing'))",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    if in_batch {
+        return Err("尚未完成的批次需要這個原料，無法刪除".to_string());
+    }
     soft_delete(pool, "UPDATE materials SET deleted_at = ? WHERE id = ?", id).await
 }
 
 pub async fn remove_product(pool: &SqlitePool, id: i64) -> Result<(), String> {
+    let recipe: Option<String> = sqlx::query_scalar(
+        "SELECT name FROM recipes WHERE product_id = ? AND archived_at IS NULL LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Some(name) = recipe {
+        return Err(format!("配方「{name}」製作這個產品，請先封存配方"));
+    }
+    let in_batch: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM production_batches
+         WHERE product_id = ? AND status IN ('planned', 'curing'))",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    if in_batch {
+        return Err("這個產品還有未完成的批次，無法刪除".to_string());
+    }
     soft_delete(pool, "UPDATE products SET deleted_at = ? WHERE id = ?", id).await
 }
 

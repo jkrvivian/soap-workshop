@@ -1,22 +1,21 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  Plus,
-  Search,
-  Filter,
-  ArrowUpCircle,
-  ArrowDownCircle,
-  RefreshCw,
-  ChevronLeft,
-  Save,
-  AlertTriangle,
-  Calendar,
-} from "lucide-react";
+import { Calendar, Filter, Plus } from "lucide-react";
 
-import { Movement, quantityStep } from "../types/type";
-import { isInDayRange } from "../utils/dateRange";
-import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
+import { api } from "../api";
+import { FilterButton } from "../components/FilterButton";
+import { MovementForm } from "../components/MovementForm";
 import MovementRow from "../components/MovementRow";
+import {
+  ErrorBox,
+  FormPage,
+  inputClass,
+  secondaryButton,
+} from "../components/ui";
+import { Material, Movement, Product } from "../types/type";
+import { isInDayRange } from "../utils/dateRange";
+import { formatQty } from "../utils/format";
+import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
 type ViewMode = "list" | "create";
 
@@ -242,304 +241,110 @@ function MovementEntryForm({
   onFinish: () => void;
 }) {
   const [itemType, setItemType] = useState<"material" | "product">("material");
-  const [moveType, setMoveType] = useState<"in" | "out" | "adj">("in");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const [selectedItem, setSelectedItem] = useState<any>(null);
-  const [items, setItems] = useState<any[]>([]);
-  const [filteredItems, setFilteredItems] = useState<any[]>([]);
-  const [loadingItems, setLoadingItems] = useState(false);
-  const [note, setNote] = useState("");
+  const [items, setItems] = useState<(Material | Product)[]>([]);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<Material | Product | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let isStale = false; // ignore a late reply for the previous type
-    const fetchItems = async () => {
-      setLoadingItems(true);
-      try {
-        const command =
-          itemType === "material" ? "list_materials" : "list_products";
-        const data = await invoke<any[]>(command);
-        if (isStale) return;
-        setItems(data || []);
-        setFilteredItems([]);
-      } catch (e) {
-        console.error("Failed to load items", e);
-        if (!isStale) setItems([]);
-      } finally {
-        if (!isStale) setLoadingItems(false);
-      }
-    };
-
-    fetchItems();
+    const request =
+      itemType === "material" ? api.listMaterials() : api.listProducts();
+    request.then(
+      (data) => !isStale && setItems(data),
+      (e) => !isStale && setError(`無法讀取項目: ${e}`),
+    );
     return () => {
       isStale = true;
     };
   }, [itemType]);
 
-  const leaveForm = async () => {
-    const isDirty = Boolean(searchQuery || quantity || note);
+  const leave = async () => {
     if (await confirmDiscard(isDirty)) onCancel();
   };
-  useShortcuts(() => {}, leaveForm);
+  useShortcuts(() => {}, leave);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedItem) {
-      alert("請選擇項目");
-      return;
-    }
-    try {
-      await invoke("add_inventory", {
-        req: {
-          item_id: selectedItem.id,
-          item_type: itemType,
-          change_amount: Number(quantity),
-          action_type: moveType,
-          note: note || null,
-        },
-      });
-      onFinish();
-    } catch (err) {
-      alert(`異動失敗: ${err}`);
-    }
-  };
-
-  const searchOnInput = (query: string) => {
-    setSearchQuery(query);
-    setSelectedItem(null);
-
-    if (!query.trim()) {
-      setFilteredItems([]);
-      return;
-    }
-
-    const filtered = items.filter((item) => item.name.includes(query));
-    setFilteredItems(filtered);
-  };
-
-  const changeItemType = (type: "material" | "product") => {
+  const changeType = (type: "material" | "product") => {
     if (type === itemType) return;
     setItemType(type);
     // IDs overlap between types, so a kept selection would hit the wrong item.
-    setSelectedItem(null);
+    setSelected(null);
     setItems([]);
-    setSearchQuery("");
-    setFilteredItems([]);
+    setQuery("");
   };
 
+  const matches = items.filter((i) => i.name.includes(query.trim()));
+
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      <button
-        onClick={leaveForm}
-        className="flex items-center gap-1 text-soap-accent hover:text-soap-stone font-medium"
-      >
-        <ChevronLeft size={20} /> 返回紀錄列表 (Esc)
-      </button>
-
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden"
-      >
-        <div className="px-8 py-6 bg-soap-beige border-b border-stone-200 flex justify-between items-center">
-          <h2 className="text-xl font-bold text-soap-stone uppercase tracking-tight">
-            ⚖️ 建立庫存異動
-          </h2>
-          <div className="flex bg-stone-200/50 p-1 rounded-xl">
-            <button
-              type="button"
-              onClick={() => changeItemType("material")}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${itemType === "material" ? "bg-white text-soap-wood shadow-sm" : "text-stone-400"}`}
-            >
-              原料
-            </button>
-            <button
-              type="button"
-              onClick={() => changeItemType("product")}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${itemType === "product" ? "bg-white text-soap-wood shadow-sm" : "text-stone-400"}`}
-            >
-              成品
-            </button>
-          </div>
+    <FormPage title="建立庫存異動" onBack={leave}>
+      <div className="space-y-6">
+        <div className="flex gap-2">
+          <FilterButton
+            label="原料"
+            isActive={itemType === "material"}
+            onClick={() => changeType("material")}
+          />
+          <FilterButton
+            label="產品"
+            isActive={itemType === "product"}
+            onClick={() => changeType("product")}
+          />
         </div>
-
-        <div className="p-10 space-y-8 font-sans">
-          {/* Select action type */}
-          <div className="grid grid-cols-3 gap-3">
-            {(["in", "out", "adj"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setMoveType(t)}
-                className={`py-4 rounded-xl border-2 flex flex-col items-center gap-2 transition-all ${
-                  moveType === t
-                    ? "border-soap-wood bg-stone-50 text-soap-wood ring-4 ring-soap-wood/5"
-                    : "border-stone-100 text-stone-400 hover:border-stone-200"
-                }`}
-              >
-                {t === "in" && (
-                  <>
-                    <ArrowUpCircle size={24} />{" "}
-                    <span className="font-bold">入庫 / 進貨</span>
-                  </>
-                )}
-                {t === "out" && (
-                  <>
-                    <ArrowDownCircle size={24} />{" "}
-                    <span className="font-bold">出庫 / 領用</span>
-                  </>
-                )}
-                {t === "adj" && (
-                  <>
-                    <RefreshCw size={24} />{" "}
-                    <span className="font-bold">庫存校準</span>
-                  </>
-                )}
-              </button>
-            ))}
+        <ErrorBox error={error} />
+        {selected ? (
+          <div onChange={() => setIsDirty(true)} className="space-y-6">
+            <button
+              type="button"
+              className={secondaryButton}
+              onClick={() => {
+                setSelected(null);
+                setIsDirty(false);
+              }}
+            >
+              {selected.name}（重新選擇）
+            </button>
+            <MovementForm
+              key={selected.id}
+              item={selected}
+              itemType={itemType}
+              onFinish={onFinish}
+            />
           </div>
-
-          {/* Search for item */}
-          <div className="space-y-4">
-            <div className="relative">
-              <label className="block text-sm font-bold text-soap-stone mb-2">
-                搜尋項目名稱 (油品、精油、或香皂名稱)
-              </label>
-              <div className="relative">
-                <Search
-                  className="absolute left-3 top-3.5 text-stone-400"
-                  size={18}
-                />
-                <input
-                  type="text"
-                  className="w-full pl-10 pr-4 py-3 bg-stone-50 border-stone-200 rounded-xl focus:ring-soap-wood"
-                  placeholder="輸入名稱關鍵字..."
-                  value={searchQuery}
-                  onChange={(e) => searchOnInput(e.target.value)}
-                  autoFocus
-                />
-              </div>
-              {/* list the possible items */}
-              {searchQuery && !selectedItem && (
-                <div className="mt-2 border border-stone-100 rounded-lg bg-white overflow-hidden">
-                  {loadingItems ? (
-                    <div className="p-4 text-center text-xs text-stone-400">
-                      載入中...
-                    </div>
-                  ) : filteredItems.length > 0 ? (
-                    <ul className="divide-y divide-stone-100 max-h-48 overflow-y-auto">
-                      {filteredItems.map((item) => (
-                        <li
-                          key={item.id}
-                          onClick={() => {
-                            setSelectedItem(item);
-                            setSearchQuery(item.name);
-                            setFilteredItems([]);
-                          }}
-                          className={`px-4 py-3 cursor-pointer hover:bg-soap-beige transition-colors text-sm font-medium ${
-                            selectedItem?.id === item.id
-                              ? "bg-stone-100 text-soap-wood font-bold"
-                              : "text-soap-stone"
-                          }`}
-                        >
-                          <div className="flex justify-between items-center">
-                            <span>{item.name}</span>
-                            <span className="text-xs text-stone-400 font-normal">
-                              {item.current_stock} {item.unit}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <div className="p-4 text-center text-xs text-stone-400">
-                      找不到相符的項目
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {selectedItem && (
-                <div className="mt-4 p-4 bg-soap-beige rounded-lg border border-soap-wood/20">
-                  <p className="text-xs font-bold text-soap-accent mb-2">
-                    已選擇項目
-                  </p>
-                  <div className="flex justify-between items-center text-sm font-bold text-soap-stone">
-                    <span>{selectedItem.name}</span>
+        ) : (
+          <>
+            <input
+              className={inputClass}
+              placeholder="輸入名稱搜尋..."
+              aria-label="搜尋項目"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              autoFocus
+            />
+            <ul className="divide-y divide-stone-100 border border-stone-200 rounded-lg">
+              {matches.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(item)}
+                    className="w-full px-4 py-3 flex justify-between text-left hover:bg-soap-beige"
+                  >
+                    <span className="font-medium">{item.name}</span>
                     <span className="text-soap-accent">
-                      庫存：{selectedItem.current_stock}{" "}
-                      {selectedItem.unit || "kg"}
+                      {formatQty(item.current_stock, item.unit)}
                     </span>
-                  </div>
-                </div>
+                  </button>
+                </li>
+              ))}
+              {matches.length === 0 && (
+                <li className="p-4 text-center text-soap-accent">
+                  找不到相符的項目
+                </li>
               )}
-            </div>
-
-            <div className="pt-4">
-              <div className="space-y-2">
-                <label className="block text-sm font-bold text-soap-stone">
-                  異動數量
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    className="w-full text-3xl font-mono font-bold py-3 bg-transparent border-b-4 border-stone-200 focus:border-soap-wood outline-none text-soap-stone placeholder-stone-200"
-                    placeholder="0"
-                    required
-                    min="0"
-                    step={quantityStep(selectedItem?.unit ?? "g")}
-                    value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
-                  />
-                  <span className="absolute right-0 bottom-4 font-bold text-soap-accent">
-                    {selectedItem?.unit || "單位"}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="block text-sm font-bold text-soap-stone">
-                異動原因或來源/去向
-              </label>
-              <textarea
-                rows={2}
-                className="w-full bg-stone-50 border-stone-200 rounded-xl px-4 py-3"
-                placeholder="例如：向 XX 原料行購買、某某客戶訂購、製作某批號皂使用..."
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              ></textarea>
-            </div>
-          </div>
-
-          <div className="pt-6 flex gap-4">
-            <button
-              type="submit"
-              className="flex-1 bg-soap-wood text-white py-4 rounded-2xl font-bold text-lg shadow-lg hover:opacity-90 flex justify-center items-center gap-2 active:scale-95 transition-all"
-            >
-              <Save size={20} /> 確認提交紀錄
-            </button>
-            <button
-              type="button"
-              onClick={leaveForm}
-              className="px-10 py-4 border border-stone-200 rounded-2xl text-soap-accent font-bold hover:bg-stone-50"
-            >
-              取消
-            </button>
-          </div>
-        </div>
-      </form>
-
-      {/* Notice */}
-      <div className="bg-orange-50 border border-orange-100 rounded-xl p-5 flex gap-4">
-        <AlertTriangle className="text-orange-500 shrink-0" size={24} />
-        <div className="text-sm text-orange-700">
-          <p className="font-bold mb-1">溫馨提醒：</p>
-          <ul className="list-disc list-inside space-y-0.5 opacity-80 font-medium">
-            <li>如果是「校準」，系統會直接覆蓋該項目的現存總量。</li>
-            <li>出庫數量不可大於現存量。</li>
-          </ul>
-        </div>
+            </ul>
+          </>
+        )}
       </div>
-    </div>
+    </FormPage>
   );
 }

@@ -7,7 +7,7 @@ export default {
         'soap-beige': '#F5F5F4', // 淺米色背景
         'soap-wood': '#78716C',  // 木質暖褐
         'soap-stone': '#44403C', // 深石墨灰（文字用）
-        'soap-accent': '#A8A29E', // 輔助灰
+        'soap-accent': '#79716B', // 輔助灰
       },
       fontFamily: {
         sans: ['Inter', 'sans-serif'],

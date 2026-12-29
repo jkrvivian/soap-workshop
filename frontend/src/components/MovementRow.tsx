@@ -1,4 +1,5 @@
-import { Movement } from "../types/type";
+import { Movement, MOVEMENT_REASONS } from "../types/type";
+import { formatQty } from "../utils/format";
 import { ArrowDownCircle, ArrowUpCircle, RefreshCw } from "lucide-react";
 
 export default function MovementRow({ m }: { m: Movement }) {
@@ -35,15 +36,17 @@ export default function MovementRow({ m }: { m: Movement }) {
       <td
         className={`px-6 py-4 text-right font-mono font-bold ${m.action_type === "out" ? "text-red-500" : m.action_type === "adj" ? "text-soap-wood" : "text-green-600"}`}
       >
-        {m.action_type === "in" && <>+{m.change_amount}</>}
-        {m.action_type === "out" && <>-{m.change_amount}</>}
-        {m.action_type === "adj" && <>={m.change_amount}</>}
+        {m.action_type === "in" && <>+{formatQty(m.change_amount)}</>}
+        {m.action_type === "out" && <>-{formatQty(m.change_amount)}</>}
+        {m.action_type === "adj" && <>={formatQty(m.change_amount)}</>}
         <span className="text-s font-normal text-soap-accent ml-0.5">
           {m.item_unit}
         </span>
       </td>
       <td className="px-6 py-4 text-sm text-soap-accent truncate max-w-[200px]">
-        {m.note ?? "--"}
+        {[m.reason && MOVEMENT_REASONS[m.reason], m.batch_no, m.note]
+          .filter(Boolean)
+          .join(" · ") || "--"}
       </td>
     </tr>
   );

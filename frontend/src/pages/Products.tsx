@@ -19,6 +19,7 @@ import {
 import { FilterButton } from "../components/FilterButton";
 import { MovementForm } from "../components/MovementForm";
 import { StockBadge } from "../components/StockBadge";
+import { formatQty } from "../utils/format";
 import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
 export default function Products() {
@@ -68,7 +69,7 @@ export default function Products() {
         await invoke("remove_product", { product: { id: productId } });
         await loadProducts();
       } catch (err) {
-        setError(err as string);
+        alert(`刪除失敗: ${err}`);
       } finally {
         setLoading(false);
       }
@@ -164,7 +165,7 @@ export default function Products() {
                         {m.category ?? "未分類"}
                       </td>
                       <td className="px-6 py-4 text-right font-mono font-bold">
-                        {m.current_stock}
+                        {formatQty(m.current_stock)}
                       </td>
                       <td className="px-6 py-4 text-sm text-soap-accent">
                         {m.unit}

@@ -1,13 +1,35 @@
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle } from "lucide-react";
+import { api } from "../api";
 import {
   Material,
   Product,
   MovementActionType,
+  MovementReason,
   MOVEMENT_ACTION_LIST,
+  MOVEMENT_ACTIONS,
+  MOVEMENT_REASONS,
   quantityStep,
 } from "../types/type";
+import { formatQty } from "../utils/format";
+import { Field, inputClass, primaryButton } from "./ui";
+
+const REASONS: Record<
+  MovementActionType,
+  { material: MovementReason[]; product: MovementReason[] }
+> = {
+  in: {
+    material: ["purchase", "other"],
+    product: ["production", "purchase", "other"],
+  },
+  out: {
+    material: ["production", "waste", "gift", "other"],
+    product: ["sale", "gift", "waste", "other"],
+  },
+  adj: { material: ["correction"], product: ["correction"] },
+};
+
+/** Larger units for typing. Stock is always kept in the base unit. */
+const LARGE_UNITS: Record<string, string> = { g: "kg", mL: "L" };
 
 interface MovementFormProps {
   item: Material | Product;
@@ -16,90 +38,136 @@ interface MovementFormProps {
 }
 
 export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
-  const [mType, setMType] = useState<MovementActionType>("in");
+  const [action, setAction] = useState<MovementActionType>("in");
+  const [reason, setReason] = useState<MovementReason>(REASONS.in[itemType][0]);
   const [qtyText, setQtyText] = useState("");
+  const [useLargeUnit, setUseLargeUnit] = useState(false);
   const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const qty = Number(qtyText);
-  const exceedsStock = mType === "out" && qty > item.current_stock;
+  const largeUnit = LARGE_UNITS[item.unit];
+  // Rounded, because 1.005 * 1000 is 1004.9999999999999.
+  const qty =
+    Math.round(Number(qtyText) * (useLargeUnit ? 1000 : 1) * 1000) / 1000;
+  const after =
+    action === "adj"
+      ? qty
+      : item.current_stock + (action === "in" ? qty : -qty);
+  const exceedsStock = after < 0;
   const isValid =
-    qtyText !== "" && !exceedsStock && (mType === "adj" ? qty >= 0 : qty > 0);
+    qtyText !== "" && !exceedsStock && (action === "adj" ? qty >= 0 : qty > 0);
+
+  const changeAction = (next: MovementActionType) => {
+    setAction(next);
+    setReason(REASONS[next][itemType][0]);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaving(true);
     try {
-      await invoke("add_inventory", {
-        req: {
-          item_id: item.id,
-          item_type: itemType,
-          change_amount: qty,
-          action_type: mType,
-          note: note || null,
-        },
+      await api.addMovement({
+        item_id: item.id,
+        item_type: itemType,
+        change_amount: qty,
+        action_type: action,
+        reason,
+        note: note || null,
       });
       onFinish();
     } catch (err) {
       alert(`異動失敗: ${err}`);
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8">
+    <form onSubmit={handleSubmit} className="space-y-6">
       <div className="flex bg-stone-100 p-1.5 rounded-xl">
         {MOVEMENT_ACTION_LIST.map((t) => (
           <button
             key={t}
             type="button"
-            onClick={() => setMType(t)}
-            className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all ${mType === t ? "bg-white shadow-sm text-soap-wood" : "text-stone-400 hover:text-stone-600"}`}
+            onClick={() => changeAction(t)}
+            className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all ${action === t ? "bg-white shadow-sm text-soap-stone" : "text-soap-accent hover:text-soap-stone"}`}
           >
-            {t === "in" && "入庫 (+)"} {t === "out" && "出庫 (-)"}{" "}
-            {t === "adj" && "校準"}
+            {MOVEMENT_ACTIONS[t].label}
           </button>
         ))}
       </div>
 
-      <div className="space-y-2 text-center">
-        <label className="block text-sm font-bold text-soap-accent uppercase tracking-widest">
-          {mType === "adj" ? "校準後庫存" : "異動數量"} ({item.unit})
+      <div>
+        <label
+          htmlFor="quantity"
+          className="block text-sm font-bold text-soap-stone mb-2"
+        >
+          {action === "adj" ? "校準後庫存" : "異動數量"}
         </label>
-        <input
-          type="number"
-          min="0"
-          step={quantityStep(item.unit)}
-          required
-          value={qtyText}
-          onChange={(e) => setQtyText(e.target.value)}
-          className={`w-full text-center text-4xl font-mono font-bold bg-transparent border border-stone-200 rounded-lg focus:ring-0 ${exceedsStock ? "text-red-500" : "text-soap-stone"}`}
-          placeholder="0"
-          autoFocus
-        />
-        <p className="text-sm text-soap-accent">
-          現有庫存：{item.current_stock} {item.unit}
+        <div className="flex gap-2 items-center">
+          <input
+            id="quantity"
+            type="number"
+            min="0"
+            step={useLargeUnit ? "any" : quantityStep(item.unit)}
+            required
+            value={qtyText}
+            onChange={(e) => setQtyText(e.target.value)}
+            className={`${inputClass} text-2xl font-mono font-bold`}
+            placeholder="0"
+            autoFocus
+          />
+          {largeUnit ? (
+            <select
+              aria-label="單位"
+              value={useLargeUnit ? largeUnit : item.unit}
+              onChange={(e) => setUseLargeUnit(e.target.value === largeUnit)}
+              className="px-3 py-2 border border-stone-200 rounded-lg bg-white"
+            >
+              <option>{item.unit}</option>
+              <option>{largeUnit}</option>
+            </select>
+          ) : (
+            <span className="px-3 font-bold">{item.unit}</span>
+          )}
+        </div>
+        <p
+          className={`mt-2 text-sm ${exceedsStock ? "text-red-600 font-bold" : "text-soap-accent"}`}
+        >
+          {exceedsStock
+            ? `出庫數量超過現有庫存 ${formatQty(item.current_stock, item.unit)}`
+            : `${item.name} ${formatQty(item.current_stock, item.unit)} → ${formatQty(qtyText === "" ? item.current_stock : after, item.unit)}`}
         </p>
-        {exceedsStock && (
-          <p className="text-red-500 text-sm font-bold flex items-center justify-center gap-1 italic">
-            <AlertTriangle size={14} /> 警告：出庫數量超過現有庫存！
-          </p>
-        )}
       </div>
 
-      <div className="space-y-2">
-        <label className="block text-sm font-bold text-soap-stone">
-          異動原因
-        </label>
+      {action !== "adj" && (
+        <Field label="原因">
+          <select
+            value={reason}
+            onChange={(e) => setReason(e.target.value as MovementReason)}
+            className={inputClass}
+          >
+            {REASONS[action][itemType].map((r) => (
+              <option key={r} value={r}>
+                {MOVEMENT_REASONS[r]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+
+      <Field label="備註">
         <textarea
           rows={2}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          className="w-full border border-stone-200 rounded-lg"
-          placeholder="例如：進貨、製作使用、盤點修正..."
+          className={inputClass}
         />
-      </div>
+      </Field>
 
       <button
-        disabled={!isValid}
-        className="w-full bg-soap-stone text-white py-4 rounded-2xl font-bold shadow-lg hover:opacity-90 disabled:opacity-20 disabled:grayscale transition-all text-lg"
+        disabled={!isValid || saving}
+        className={`${primaryButton} w-full`}
       >
         確認並更新庫存
       </button>

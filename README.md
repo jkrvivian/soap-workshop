@@ -1,8 +1,11 @@
 # Soap Workshop
 
-An offline desktop app for running a one-person handmade soap studio: raw
-materials, finished products and stock movements. It is used on Windows and
-developed on macOS or Linux. The interface is in Traditional Chinese.
+An offline desktop app for running a one-person handmade soap studio. It is used
+on Windows and developed on macOS or Linux. The interface is in Traditional
+Chinese.
+
+- **Stock:** raw materials and products, with the history behind every number
+- **Production:** recipes, and batches from the first pour through curing to stock
 
 Built with Tauri 2, React and SQLite.
 
@@ -45,6 +48,7 @@ Smart App Control may block it completely; check this on the studio PC.
 
 - [ ] Installs and starts without a console window or sample data
 - [ ] Add, edit and move stock, typing with a Chinese input method
+- [ ] Make a batch from a recipe, finish it and check the stock
 - [ ] Settings: choose a second backup folder and find the copy in it
 - [ ] Back up, change something, restore, and see the change undone
 - [ ] Install over the previous version and find the data intact

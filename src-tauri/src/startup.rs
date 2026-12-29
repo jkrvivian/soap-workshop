@@ -149,7 +149,9 @@ mod tests {
             .unwrap();
         sqlx::raw_sql(
             "CREATE TABLE _migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT);
-             INSERT INTO _migrations VALUES (1, '001_initial_schema', 'now');",
+             INSERT INTO _migrations VALUES (1, '001_initial_schema', 'now');
+             INSERT INTO materials (name, category, unit, current_stock, low_stock_alert, created_at)
+             VALUES ('橄欖油', '油品', 'kg', 2.5, 1, 'now');",
         )
         .execute(&pool)
         .await
@@ -157,7 +159,12 @@ mod tests {
         pool.close().await;
 
         let (pool, _) = open_database(&live, day(1)).await.unwrap();
-        assert_eq!(migrate::applied_version(&pool).await, Ok(Some(3)));
+        assert_eq!(
+            migrate::applied_version(&pool).await,
+            Ok(Some(migrate::LATEST_VERSION))
+        );
+        let oil = &crate::services::items::list_materials(&pool).await.unwrap()[0];
+        assert_eq!((oil.unit.as_str(), oil.current_stock), ("g", 2500.0));
         pool.close().await;
         assert!(files(&backup_folder(&live))[0].starts_with("before-upgrade_v1_"));
     }

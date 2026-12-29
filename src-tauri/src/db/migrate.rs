@@ -1,7 +1,7 @@
 use sqlx::{SqlitePool, Transaction};
 
 /// Update this when adding a migration. Newer backups are refused on restore.
-pub const LATEST_VERSION: i64 = 3;
+pub const LATEST_VERSION: i64 = 4;
 
 /// The newest applied migration, or `None` for a new database.
 pub async fn applied_version(pool: &SqlitePool) -> Result<Option<i64>, String> {
@@ -51,6 +51,13 @@ pub async fn migrate(pool: &SqlitePool) -> Result<(), String> {
         3,
         "003_add_low_stock_alert_to_products",
         include_str!("migrations/003_add_low_stock_alert_to_products.sql"),
+    )
+    .await?;
+    run_migration(
+        pool,
+        4,
+        "004_add_recipes_and_batches",
+        include_str!("migrations/004_add_recipes_and_batches.sql"),
     )
     .await?;
 
@@ -107,6 +114,7 @@ async fn run_migration(
 /// Only runs if the database is empty (no materials and no products).
 #[cfg(debug_assertions)]
 pub async fn seed_sample_data(pool: &SqlitePool) -> Result<(), String> {
+    use crate::models::recipe::{Ingredient, SaveRecipeRequest};
     use crate::models::{material::CreateMaterialRequest, product::CreateProductRequest};
     use crate::services::items::{create_material, create_product};
 
@@ -120,6 +128,7 @@ pub async fn seed_sample_data(pool: &SqlitePool) -> Result<(), String> {
         return Ok(());
     }
 
+    let mut materials = Vec::new();
     for (name, category, stock, limit) in [
         ("橄欖油", "油品", 5000.0, 1000.0),
         ("椰子油", "油品", 3000.0, 500.0),
@@ -134,9 +143,10 @@ pub async fn seed_sample_data(pool: &SqlitePool) -> Result<(), String> {
             low_stock_alert: Some(limit),
             note: None,
         };
-        create_material(pool, &material).await?;
+        materials.push(create_material(pool, &material).await?);
     }
 
+    let mut products = Vec::new();
     for (name, stock) in [
         ("薰衣草手工皂", 50),
         ("橄欖油手工皂", 30),
@@ -151,7 +161,25 @@ pub async fn seed_sample_data(pool: &SqlitePool) -> Result<(), String> {
             low_stock_alert: Some(10),
             note: Some("100g 手工皂".into()),
         };
-        create_product(pool, &product).await?;
+        products.push(create_product(pool, &product).await?);
     }
+
+    let recipe = SaveRecipeRequest {
+        product_id: products[0],
+        name: "薰衣草手工皂".into(),
+        yield_qty: 12,
+        cure_days: 42,
+        note: Some("開發用範例，用量未經驗證".into()),
+        items: materials
+            .iter()
+            .zip([700.0, 300.0, 135.0, 20.0])
+            .map(|(&material_id, quantity)| Ingredient {
+                material_id,
+                stage: "start".into(),
+                quantity,
+            })
+            .collect(),
+    };
+    crate::services::recipes::save(pool, None, &recipe).await?;
     Ok(())
 }
