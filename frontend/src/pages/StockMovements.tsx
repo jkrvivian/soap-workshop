@@ -42,6 +42,17 @@ export default function StockMovements() {
     loadData();
   }, []);
 
+  const undo = async (m: Movement) => {
+    const question = `確定要復原「${m.item_name}」的這筆異動嗎？會新增一筆反向紀錄，原紀錄會保留。`;
+    if (!(await window.confirm(question))) return;
+    try {
+      await api.undoMovement(m.id);
+      await loadData();
+    } catch (e) {
+      alert(`復原失敗: ${e}`);
+    }
+  };
+
   const getFilteredMovements = () => {
     return movements.filter((m) => {
       switch (filter) {
@@ -199,20 +210,23 @@ export default function StockMovements() {
                 <th className="px-6 py-4">項目名稱</th>
                 <th className="px-6 py-4 text-right">數量</th>
                 <th className="px-6 py-4">備註/原因</th>
+                <th className="px-6 py-4" />
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 font-medium">
               {filteredMovements.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="px-6 py-12 text-center text-stone-400"
                   >
                     尚無異動紀錄
                   </td>
                 </tr>
               ) : (
-                filteredMovements.map((m) => <MovementRow m={m} key={m.id} />)
+                filteredMovements.map((m) => (
+                  <MovementRow m={m} key={m.id} onUndo={undo} />
+                ))
               )}
             </tbody>
           </table>

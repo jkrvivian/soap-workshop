@@ -23,3 +23,8 @@ pub async fn add_inventory(
     apply_movement(&mut tx, &req.as_movement()).await?;
     tx.commit().await.map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn undo_movement(pool: State<'_, SqlitePool>, id: i64) -> Result<(), String> {
+    stock::undo(&pool, id).await
+}

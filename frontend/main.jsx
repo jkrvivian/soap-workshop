@@ -10,6 +10,8 @@ import StockMovements from './src/pages/StockMovements.tsx';
 import Settings from './src/pages/Settings.tsx';
 import Recipes from './src/pages/Recipes.tsx';
 import Batches from './src/pages/Batches.tsx';
+import Orders from './src/pages/Orders.tsx';
+import Customers from './src/pages/Customers.tsx';
 import Dashboard from './src/pages/Dashboard.tsx';
 
 function App() {
@@ -23,7 +25,8 @@ function App() {
           <Route path="movements" element={<StockMovements />} />
           <Route path="recipes" element={<Recipes />} />
           <Route path="batches" element={<Batches />} />
-          {/* <Route path="customers" element={<div className="p-8">客戶管理 (待開發)</div>} /> */}
+          <Route path="orders" element={<Orders />} />
+          <Route path="customers" element={<Customers />} />
           <Route path="settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

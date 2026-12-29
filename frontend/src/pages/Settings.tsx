@@ -128,7 +128,7 @@ export default function Settings() {
 
           <p className="text-sm text-soap-wood">
             每天第一次開啟程式時自動備份，保留最近 14 份。建議另外指定 USB
-            或雲端硬碟資料夾，以免電腦故障時遺失資料。
+            或雲端硬碟資料夾，以免電腦故障時遺失資料。備份檔包含客戶的聯絡資料，請存放在私人位置。
           </p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
             <dt className="font-bold">最近備份</dt>

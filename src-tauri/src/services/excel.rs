@@ -6,7 +6,7 @@ use sqlx::SqlitePool;
 
 use crate::models::material::Material;
 use crate::models::product::Product;
-use crate::services::{batches, items, stock};
+use crate::services::{batches, items, orders, stock};
 
 enum Cell {
     Text(String),
@@ -125,6 +125,15 @@ fn batch_status_label(status: &str) -> &str {
     }
 }
 
+fn order_status_label(status: &str) -> &str {
+    match status {
+        "open" => "未交貨",
+        "delivered" => "已交貨",
+        "cancelled" => "已取消",
+        other => other,
+    }
+}
+
 pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
     let mut workbook = Workbook::new();
 
@@ -178,6 +187,7 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
             ("單位", 6.0),
             ("目前庫存", 10.0),
             ("低庫存警告", 12.0),
+            ("售價", 10.0),
             ("備註", 24.0),
             ("建立時間", 20.0),
             ("刪除時間", 20.0),
@@ -192,6 +202,7 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
                     p.unit.into(),
                     p.current_stock.into(),
                     p.low_stock_alert.into(),
+                    p.price.into(),
                     p.note.into(),
                     Cell::Time(p.created_at),
                     p.deleted_at.map_or(Cell::Empty, Cell::Time),
@@ -215,6 +226,7 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
             ("新庫存", 10.0),
             ("原因", 12.0),
             ("批號", 14.0),
+            ("訂單", 8.0),
             ("備註", 24.0),
         ],
         stock::list_movements(pool, None)
@@ -238,6 +250,7 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
                     m.new_stock.into(),
                     m.reason.as_deref().map(reason_label).into(),
                     m.batch_no.into(),
+                    m.order_id.into(),
                     m.note.into(),
                 ]
             })
@@ -279,6 +292,68 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
                 ]
             })
             .collect(),
+    )?;
+
+    // Contact details are left out: this file is likely to be shared.
+    let orders = orders::list(pool).await?;
+    let mut order_rows = Vec::new();
+    let mut payment_rows = Vec::new();
+    for order in orders {
+        let customer = order.customer_name.unwrap_or("現場客人".to_string());
+        for item in order.items {
+            order_rows.push(vec![
+                order.id.into(),
+                order.order_date.clone().into(),
+                customer.clone().into(),
+                order.channel.clone().into(),
+                order_status_label(&order.status).into(),
+                order.delivered_on.clone().into(),
+                item.product_name.into(),
+                item.quantity.into(),
+                item.unit_price.into(),
+                (item.quantity * item.unit_price).into(),
+            ]);
+        }
+        for payment in order.payments {
+            payment_rows.push(vec![
+                order.id.into(),
+                customer.clone().into(),
+                payment.paid_on.into(),
+                payment.amount.into(),
+                payment.method.into(),
+                payment.note.into(),
+            ]);
+        }
+    }
+    add_sheet(
+        &mut workbook,
+        "訂單",
+        &[
+            ("訂單", 8.0),
+            ("日期", 12.0),
+            ("客戶", 16.0),
+            ("通路", 12.0),
+            ("狀態", 10.0),
+            ("交貨日期", 12.0),
+            ("產品", 20.0),
+            ("數量", 8.0),
+            ("單價", 10.0),
+            ("小計", 10.0),
+        ],
+        order_rows,
+    )?;
+    add_sheet(
+        &mut workbook,
+        "收款",
+        &[
+            ("訂單", 8.0),
+            ("客戶", 16.0),
+            ("日期", 12.0),
+            ("金額", 10.0),
+            ("方式", 12.0),
+            ("備註", 24.0),
+        ],
+        payment_rows,
     )?;
 
     Ok(workbook)

@@ -12,22 +12,35 @@ const MATERIAL_UNITS: [&str; 5] = ["g", "mL", "個", "張", "捲"];
 
 /// The one definition of "out of stock" and "low stock", for both item types.
 macro_rules! select_items {
-    ($table:literal, $filter:literal) => {
+    ($table:literal, $extra:literal, $filter:literal) => {
         concat!(
             "SELECT *, CASE
                 WHEN current_stock <= 0 THEN 'out'
                 WHEN low_stock_alert > 0 AND current_stock <= low_stock_alert THEN 'low'
                 ELSE 'ok'
-             END AS stock_status
-             FROM ",
+             END AS stock_status",
+            $extra,
+            " FROM ",
             $table,
             $filter
         )
     };
 }
 
-pub const SELECT_MATERIALS: &str = select_items!("materials", "");
-pub const SELECT_PRODUCTS: &str = select_items!("products", "");
+macro_rules! select_products {
+    ($filter:literal) => {
+        select_items!(
+            "products",
+            ", (SELECT COALESCE(SUM(i.quantity), 0)
+                FROM sales_items i JOIN sales_orders o ON o.id = i.order_id
+                WHERE i.product_id = products.id AND o.status = 'open') AS reserved",
+            $filter
+        )
+    };
+}
+
+pub const SELECT_MATERIALS: &str = select_items!("materials", "", "");
+pub const SELECT_PRODUCTS: &str = select_products!("");
 
 pub fn check_name(name: &str) -> Result<&str, String> {
     match name.trim() {
@@ -60,14 +73,14 @@ fn opening_stock(item_type: &str, item_id: i64, amount: f64) -> NewMovement<'_> 
 }
 
 pub async fn list_materials(pool: &SqlitePool) -> Result<Vec<Material>, String> {
-    sqlx::query_as(select_items!("materials", " WHERE deleted_at IS NULL"))
+    sqlx::query_as(select_items!("materials", "", " WHERE deleted_at IS NULL"))
         .fetch_all(pool)
         .await
         .map_err(|e| e.to_string())
 }
 
 pub async fn list_products(pool: &SqlitePool) -> Result<Vec<Product>, String> {
-    sqlx::query_as(select_items!("products", " WHERE deleted_at IS NULL"))
+    sqlx::query_as(select_products!(" WHERE deleted_at IS NULL"))
         .fetch_all(pool)
         .await
         .map_err(|e| e.to_string())
@@ -112,16 +125,21 @@ pub async fn create_material(
 pub async fn create_product(pool: &SqlitePool, req: &CreateProductRequest) -> Result<i64, String> {
     let name = check_name(&req.name)?;
     check_limit(req.low_stock_alert.unwrap_or(0) >= 0)?;
+    if req.price.is_some_and(|p| p < 0) {
+        return Err("價格不可為負數".to_string());
+    }
 
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
     let id = sqlx::query(
-        "INSERT INTO products (name, category, unit, current_stock, low_stock_alert, note, created_at)
-         VALUES (?, ?, ?, 0, ?, ?, ?)",
+        "INSERT INTO products
+         (name, category, unit, current_stock, low_stock_alert, price, note, created_at)
+         VALUES (?, ?, ?, 0, ?, ?, ?, ?)",
     )
     .bind(name)
     .bind(&req.category)
     .bind(&req.unit)
     .bind(req.low_stock_alert)
+    .bind(req.price)
     .bind(&req.note)
     .bind(chrono::Utc::now().to_rfc3339())
     .execute(&mut *tx)
@@ -170,13 +188,17 @@ pub async fn update_product(
 ) -> Result<(), String> {
     let name = check_name(&req.name)?;
     check_limit(req.low_stock_alert.unwrap_or(0) >= 0)?;
+    if req.price.is_some_and(|p| p < 0) {
+        return Err("價格不可為負數".to_string());
+    }
     let result = sqlx::query(
-        "UPDATE products SET name = ?, category = ?, low_stock_alert = ?, note = ?
+        "UPDATE products SET name = ?, category = ?, low_stock_alert = ?, price = ?, note = ?
          WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(name)
     .bind(&req.category)
     .bind(req.low_stock_alert)
+    .bind(req.price)
     .bind(&req.note)
     .bind(id)
     .execute(pool)
@@ -233,6 +255,17 @@ pub async fn remove_product(pool: &SqlitePool, id: i64) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     if in_batch {
         return Err("這個產品還有未完成的批次，無法刪除".to_string());
+    }
+    let in_order: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sales_items i JOIN sales_orders o ON o.id = i.order_id
+         WHERE i.product_id = ? AND o.status = 'open')",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    if in_order {
+        return Err("這個產品還有未交貨的訂單，無法刪除".to_string());
     }
     soft_delete(pool, "UPDATE products SET deleted_at = ? WHERE id = ?", id).await
 }
@@ -298,6 +331,7 @@ mod tests {
                 unit: "個".into(),
                 current_stock: stock,
                 low_stock_alert: limit,
+                price: None,
                 note: None,
             };
             let id = create_product(&pool, &req).await.unwrap();
@@ -316,6 +350,7 @@ mod tests {
             unit: "個".into(),
             current_stock: -1,
             low_stock_alert: None,
+            price: None,
             note: None,
         };
         assert!(create_product(&pool, &req).await.is_err());

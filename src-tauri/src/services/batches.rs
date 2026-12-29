@@ -312,6 +312,7 @@ pub mod tests {
             unit: "個".into(),
             current_stock: stock,
             low_stock_alert: None,
+            price: None,
             note: None,
         };
         items::create_product(pool, &req).await.unwrap()

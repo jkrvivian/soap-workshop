@@ -1,8 +1,14 @@
 import { Movement, MOVEMENT_REASONS } from "../types/type";
 import { formatQty } from "../utils/format";
-import { ArrowDownCircle, ArrowUpCircle, RefreshCw } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, RefreshCw, Undo2 } from "lucide-react";
 
-export default function MovementRow({ m }: { m: Movement }) {
+export default function MovementRow({
+  m,
+  onUndo,
+}: {
+  m: Movement;
+  onUndo?: (m: Movement) => void;
+}) {
   return (
     <tr className="hover:bg-stone-50 transition-colors">
       <td className="px-6 py-4 text-xs text-soap-accent font-mono">
@@ -44,10 +50,29 @@ export default function MovementRow({ m }: { m: Movement }) {
         </span>
       </td>
       <td className="px-6 py-4 text-sm text-soap-accent truncate max-w-[200px]">
-        {[m.reason && MOVEMENT_REASONS[m.reason], m.batch_no, m.note]
+        {[
+          m.reason && MOVEMENT_REASONS[m.reason],
+          m.batch_no,
+          m.order_id && `訂單 #${m.order_id}`,
+          m.note,
+        ]
           .filter(Boolean)
           .join(" · ") || "--"}
       </td>
+      {onUndo && (
+        <td className="px-6 py-4 text-right">
+          {m.can_undo && (
+            <button
+              onClick={() => onUndo(m)}
+              title="復原"
+              aria-label={`復原 ${m.item_name}`}
+              className="p-2 hover:bg-soap-beige rounded-full"
+            >
+              <Undo2 size={16} />
+            </button>
+          )}
+        </td>
+      )}
     </tr>
   );
 }

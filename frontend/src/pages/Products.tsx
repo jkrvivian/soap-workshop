@@ -19,7 +19,7 @@ import {
 import { FilterButton } from "../components/FilterButton";
 import { MovementForm } from "../components/MovementForm";
 import { StockBadge } from "../components/StockBadge";
-import { formatQty } from "../utils/format";
+import { formatMoney, formatQty } from "../utils/format";
 import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
 export default function Products() {
@@ -134,19 +134,29 @@ export default function Products() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-stone-50 border-b border-stone-200 text-xs uppercase tracking-wider font-bold text-stone-500">
-                  <th className="px-6 py-4">產品名稱</th>
-                  <th className="px-6 py-4">類型</th>
-                  <th className="px-6 py-4 text-right">現存量</th>
-                  <th className="px-6 py-4">單位</th>
-                  <th className="px-6 py-4">狀態</th>
-                  <th className="px-6 py-4 text-center">操作</th>
+                  <th className="px-4 py-4 whitespace-nowrap">產品名稱</th>
+                  <th className="px-4 py-4 whitespace-nowrap">類型</th>
+                  <th className="px-4 py-4 whitespace-nowrap text-right">
+                    現存量
+                  </th>
+                  <th className="px-4 py-4 whitespace-nowrap text-right">
+                    可售
+                  </th>
+                  <th className="px-4 py-4 whitespace-nowrap">單位</th>
+                  <th className="px-4 py-4 whitespace-nowrap text-right">
+                    售價
+                  </th>
+                  <th className="px-4 py-4 whitespace-nowrap">狀態</th>
+                  <th className="px-4 py-4 whitespace-nowrap text-center">
+                    操作
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {filteredProducts.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={8}
                       className="px-6 py-12 text-center text-stone-400"
                     >
                       暫無產品資料
@@ -158,22 +168,31 @@ export default function Products() {
                       key={m.id}
                       className="hover:bg-stone-50 transition-colors group"
                     >
-                      <td className="px-6 py-4 font-semibold text-soap-stone">
+                      <td className="px-4 py-4 whitespace-nowrap font-semibold text-soap-stone">
                         {m.name}
                       </td>
-                      <td className="px-6 py-4 text-soap-accent text-sm">
+                      <td className="px-4 py-4 whitespace-nowrap text-soap-accent text-sm">
                         {m.category ?? "未分類"}
                       </td>
-                      <td className="px-6 py-4 text-right font-mono font-bold">
+                      <td className="px-4 py-4 whitespace-nowrap text-right font-mono font-bold">
                         {formatQty(m.current_stock)}
                       </td>
-                      <td className="px-6 py-4 text-sm text-soap-accent">
+                      <td
+                        className="px-4 py-4 whitespace-nowrap text-right font-mono"
+                        title={`訂單預留 ${m.reserved}`}
+                      >
+                        {formatQty(m.current_stock - m.reserved)}
+                      </td>
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-soap-accent">
                         {m.unit}
                       </td>
-                      <td className="px-6 py-4">
+                      <td className="px-4 py-4 whitespace-nowrap text-right">
+                        {m.price === null ? "--" : formatMoney(m.price)}
+                      </td>
+                      <td className="px-4 py-4 whitespace-nowrap">
                         <StockBadge status={m.stock_status} />
                       </td>
-                      <td className="px-6 py-4 text-center space-x-2">
+                      <td className="px-4 py-4 whitespace-nowrap text-center space-x-2">
                         <button
                           onClick={() => {
                             setSelectedItem(m);
@@ -289,6 +308,7 @@ function CreateEditForm({
             low_stock_alert: payload.low_stock_alert
               ? Number(payload.low_stock_alert)
               : null,
+            price: payload.price ? Number(payload.price) : null,
             note: payload.note ? String(payload.note) : null,
           },
         });
@@ -301,6 +321,7 @@ function CreateEditForm({
             low_stock_alert: payload.low_stock_alert
               ? Number(payload.low_stock_alert)
               : null,
+            price: payload.price ? Number(payload.price) : null,
             note: payload.note ? String(payload.note) : null,
           },
         });
@@ -388,6 +409,24 @@ function CreateEditForm({
             step="1"
             defaultValue={item ? (item.low_stock_alert ?? "") : 10}
             className="w-full border border-stone-200 rounded-lg"
+          />
+        </div>
+        <div className="col-span-2">
+          <label
+            htmlFor="price"
+            className="block text-sm font-bold text-soap-stone mb-2"
+          >
+            售價 (NT$)
+          </label>
+          <input
+            id="price"
+            name="price"
+            type="number"
+            min="0"
+            step="1"
+            defaultValue={item?.price ?? ""}
+            className="w-full border border-stone-200 rounded-lg"
+            placeholder="新增訂單時自動帶入，可再修改"
           />
         </div>
         <div className="col-span-2">

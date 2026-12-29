@@ -14,6 +14,9 @@ pub struct Movement {
     pub action_type: String,
     pub reason: Option<String>,
     pub batch_no: Option<String>,
+    pub order_id: Option<i64>,
+    pub reverses_log_id: Option<i64>,
+    pub can_undo: bool, // computed
     pub note: Option<String>,
     pub created_at: String,
 }
@@ -39,6 +42,8 @@ pub struct NewMovement<'a> {
     pub reason: Option<&'a str>,
     pub note: Option<&'a str>,
     pub batch_id: Option<i64>,
+    pub order_id: Option<i64>,
+    pub reverses_log_id: Option<i64>,
 }
 
 impl CreateMovementRequest {

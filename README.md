@@ -6,6 +6,7 @@ Chinese.
 
 - **Stock:** raw materials and products, with the history behind every number
 - **Production:** recipes, and batches from the first pour through curing to stock
+- **Sales:** customers and their history, orders, and payments that come later
 
 Built with Tauri 2, React and SQLite.
 
@@ -49,6 +50,7 @@ Smart App Control may block it completely; check this on the studio PC.
 - [ ] Installs and starts without a console window or sample data
 - [ ] Add, edit and move stock, typing with a Chinese input method
 - [ ] Make a batch from a recipe, finish it and check the stock
+- [ ] Take an order, deliver it, record a part payment, then cancel it
 - [ ] Settings: choose a second backup folder and find the copy in it
 - [ ] Back up, change something, restore, and see the change undone
 - [ ] Install over the previous version and find the data intact
@@ -66,5 +68,8 @@ The app makes a backup on the first launch of each day and keeps 14. It also
 makes one before every upgrade and restore. If the database can't be opened, the
 app offers to restore a backup or start with an empty database, and keeps the
 damaged file.
+
+Backups contain customers' contact details, so keep them somewhere private. The
+Excel export leaves those details out.
 
 Never change the app identifier after release: it decides these folders.

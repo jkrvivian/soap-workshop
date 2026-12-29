@@ -17,6 +17,7 @@ import {
 import { Batch, BATCH_STATUS, Ingredient, Recipe, Stage } from "../types/type";
 import { formatQty, today } from "../utils/format";
 import { Need, scale, shortages } from "../utils/production";
+import { useSave } from "../utils/useSave";
 import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
 type View =
@@ -274,24 +275,6 @@ const isShort = (needs: Need[], values: Record<number, string>) =>
   shortages(
     needs.map((n) => ({ ...n, quantity: Number(values[n.material_id]) })),
   ).length > 0;
-
-/** Runs a save once at a time and shows why it failed. */
-function useSave(onFinish: () => void) {
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const save = async (action: () => Promise<unknown>) => {
-    setSaving(true);
-    setError(null);
-    try {
-      await action();
-      onFinish();
-    } catch (e) {
-      setError(`儲存失敗: ${e}`);
-      setSaving(false);
-    }
-  };
-  return { saving, error, save };
-}
 
 function CreateForm({
   recipeId,

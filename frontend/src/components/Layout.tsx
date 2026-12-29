@@ -7,11 +7,15 @@ import {
   Package,
   ArrowLeftRight,
   Settings,
+  ShoppingBag,
+  Users,
 } from "lucide-react";
 
 const navItems = [
   { to: "/", label: "儀表板", icon: <LayoutDashboard size={20} /> },
   { to: "/batches", label: "生產批次", icon: <Factory size={20} /> },
+  { to: "/orders", label: "訂單", icon: <ShoppingBag size={20} /> },
+  { to: "/customers", label: "客戶", icon: <Users size={20} /> },
   { to: "/recipes", label: "配方", icon: <BookOpen size={20} /> },
   { to: "/materials", label: "原料管理", icon: <Beaker size={20} /> },
   { to: "/products", label: "產品管理", icon: <Package size={20} /> },
@@ -34,7 +38,7 @@ export default function Layout() {
               key={item.to}
               to={item.to}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-4 py-2.5 rounded-lg transition-all ${
+                `flex items-center gap-3 px-4 py-2 rounded-lg transition-all ${
                   isActive
                     ? "bg-soap-wood text-white shadow-md"
                     : "hover:bg-stone-100 text-soap-stone"

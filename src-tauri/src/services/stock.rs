@@ -29,11 +29,11 @@ pub async fn apply_movement(
 ) -> Result<f64, String> {
     let (select_stock, update_stock) = match req.item_type {
         "material" => (
-            "SELECT name, current_stock FROM materials WHERE id = ? AND deleted_at IS NULL",
+            "SELECT name, current_stock FROM materials WHERE id = ? AND (deleted_at IS NULL OR ?)",
             "UPDATE materials SET current_stock = ? WHERE id = ?",
         ),
         "product" => (
-            "SELECT name, CAST(current_stock AS REAL) FROM products WHERE id = ? AND deleted_at IS NULL",
+            "SELECT name, CAST(current_stock AS REAL) FROM products WHERE id = ? AND (deleted_at IS NULL OR ?)",
             "UPDATE products SET current_stock = ? WHERE id = ?",
         ),
         _ => return Err("不明的項目類型".to_string()),
@@ -52,6 +52,7 @@ pub async fn apply_movement(
 
     let (name, old_stock): (String, f64) = sqlx::query_as(select_stock)
         .bind(req.item_id)
+        .bind(req.reverses_log_id.is_some()) // undoing works on deleted items too
         .fetch_optional(&mut *conn)
         .await
         .map_err(|e| e.to_string())?
@@ -73,8 +74,8 @@ pub async fn apply_movement(
     sqlx::query(
         "INSERT INTO inventory_logs
          (item_id, item_type, action_type, change_amount, old_stock, new_stock,
-          reason, batch_id, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          reason, batch_id, order_id, reverses_log_id, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(req.item_id)
     .bind(req.item_type)
@@ -84,6 +85,8 @@ pub async fn apply_movement(
     .bind(new_stock)
     .bind(req.reason)
     .bind(req.batch_id)
+    .bind(req.order_id)
+    .bind(req.reverses_log_id)
     .bind(req.note.map(str::trim).filter(|n| !n.is_empty()))
     .bind(chrono::Utc::now().to_rfc3339())
     .execute(&mut *conn)
@@ -100,6 +103,58 @@ pub async fn apply_movement(
     Ok(new_stock)
 }
 
+/// Adds the opposite movement, linked to the original. History is never edited.
+pub async fn reverse(conn: &mut SqliteConnection, log_id: i64, note: &str) -> Result<(), String> {
+    let (item_type, item_id, effect, order_id): (String, i64, f64, Option<i64>) = sqlx::query_as(
+        "SELECT item_type, item_id, new_stock - old_stock, order_id FROM inventory_logs
+         WHERE id = ?1 AND reverses_log_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM inventory_logs WHERE reverses_log_id = ?1)",
+    )
+    .bind(log_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| e.to_string())?
+    .ok_or("這筆異動無法復原，可能已經復原過")?;
+    let amount = round(effect.abs());
+    if amount == 0.0 {
+        return Err("這筆異動沒有改變庫存".to_string());
+    }
+    apply_movement(
+        conn,
+        &NewMovement {
+            item_type: &item_type,
+            item_id,
+            action_type: if effect > 0.0 { "out" } else { "in" },
+            amount,
+            reason: Some("correction"),
+            note: Some(note),
+            order_id,
+            reverses_log_id: Some(log_id),
+            ..Default::default()
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Undoes a movement typed in by hand. Batches and orders have their own steps.
+pub async fn undo(pool: &SqlitePool, log_id: i64) -> Result<(), String> {
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let is_manual: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM inventory_logs
+         WHERE id = ? AND batch_id IS NULL AND order_id IS NULL)",
+    )
+    .bind(log_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    if !is_manual {
+        return Err("批次與訂單的異動請從該批次或訂單處理".to_string());
+    }
+    reverse(&mut tx, log_id, "復原異動").await?;
+    tx.commit().await.map_err(|e| e.to_string())
+}
+
 /// Newest first. `None` returns everything.
 pub async fn list_movements(
     pool: &SqlitePool,
@@ -108,7 +163,11 @@ pub async fn list_movements(
     sqlx::query_as(
         "SELECT il.*, b.batch_no,
             COALESCE(m.name, p.name) AS item_name,
-            COALESCE(m.unit, p.unit) AS item_unit
+            COALESCE(m.unit, p.unit) AS item_unit,
+            il.batch_id IS NULL AND il.order_id IS NULL AND il.reverses_log_id IS NULL
+                AND il.new_stock != il.old_stock
+                AND NOT EXISTS (SELECT 1 FROM inventory_logs r WHERE r.reverses_log_id = il.id)
+                AS can_undo
          FROM inventory_logs il
          LEFT JOIN materials m ON il.item_type = 'material' AND il.item_id = m.id
          LEFT JOIN products p ON il.item_type = 'product' AND il.item_id = p.id
@@ -168,6 +227,7 @@ mod tests {
             unit: "個".into(),
             current_stock: stock,
             low_stock_alert: None,
+            price: None,
             note: None,
         };
         items::create_product(pool, &req).await.unwrap()
@@ -238,6 +298,31 @@ mod tests {
             10
         );
         assert_eq!(log_count(&pool).await, 2); // opening stock only
+    }
+
+    #[tokio::test]
+    async fn undo_adds_a_linked_movement_once() {
+        let (_dir, pool) = test_pool().await;
+        let id = material(&pool, 100.0).await;
+        apply(&pool, movement("material", id, "out", 30.0))
+            .await
+            .unwrap();
+        apply(&pool, movement("material", id, "adj", 50.0))
+            .await
+            .unwrap();
+
+        // Newest first: adjust, out, opening stock
+        let logs = list_movements(&pool, None).await.unwrap();
+        assert!(undo(&pool, logs[2].id).await.is_err()); // only 50 of the 100 are left
+        undo(&pool, logs[0].id).await.unwrap();
+        undo(&pool, logs[1].id).await.unwrap();
+        assert!(undo(&pool, logs[1].id).await.is_err());
+
+        let logs = list_movements(&pool, None).await.unwrap();
+        assert_eq!(logs[0].new_stock, 100.0);
+        assert!(undo(&pool, logs[0].id).await.is_err()); // an undo can't be undone
+        assert_eq!(logs.iter().filter(|l| l.can_undo).count(), 1);
+        assert_eq!(logs.len(), 5);
     }
 
     #[tokio::test]

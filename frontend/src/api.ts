@@ -1,11 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   Batch,
+  Customer,
   Ingredient,
   Material,
   NewBatch,
+  NewCustomer,
   NewMovement,
+  NewOrder,
+  NewPayment,
   NewRecipe,
+  Order,
   Product,
   Recipe,
 } from "./types/type";
@@ -15,6 +20,7 @@ export const api = {
   listMaterials: () => invoke<Material[]>("list_materials"),
   listProducts: () => invoke<Product[]>("list_products"),
   addMovement: (req: NewMovement) => invoke("add_inventory", { req }),
+  undoMovement: (id: number) => invoke("undo_movement", { id }),
 
   listRecipes: () => invoke<Recipe[]>("list_recipes"),
   saveRecipe: (id: number | null, req: NewRecipe) =>
@@ -30,4 +36,20 @@ export const api = {
   failBatch: (id: number, reason: string) =>
     invoke("fail_batch", { id, reason }),
   cancelBatch: (id: number) => invoke("cancel_batch", { id }),
+
+  listCustomers: () => invoke<Customer[]>("list_customers"),
+  saveCustomer: (id: number | null, req: NewCustomer) =>
+    invoke<number>("save_customer", { id, req }),
+  setCustomerArchived: (id: number, archived: boolean) =>
+    invoke("set_customer_archived", { id, archived }),
+
+  listOrders: () => invoke<Order[]>("list_orders"),
+  /** With `deliveredOn` the order is delivered in the same step. */
+  saveOrder: (id: number | null, req: NewOrder, deliveredOn: string | null) =>
+    invoke<number>("save_order", { id, req, deliveredOn }),
+  deliverOrder: (id: number, deliveredOn: string) =>
+    invoke("deliver_order", { id, deliveredOn }),
+  cancelOrder: (id: number) => invoke("cancel_order", { id }),
+  addPayment: (req: NewPayment) => invoke("add_payment", { req }),
+  voidPayment: (id: number) => invoke("void_payment", { id }),
 };

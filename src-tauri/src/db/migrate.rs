@@ -1,7 +1,7 @@
 use sqlx::{SqlitePool, Transaction};
 
 /// Update this when adding a migration. Newer backups are refused on restore.
-pub const LATEST_VERSION: i64 = 4;
+pub const LATEST_VERSION: i64 = 5;
 
 /// The newest applied migration, or `None` for a new database.
 pub async fn applied_version(pool: &SqlitePool) -> Result<Option<i64>, String> {
@@ -58,6 +58,13 @@ pub async fn migrate(pool: &SqlitePool) -> Result<(), String> {
         4,
         "004_add_recipes_and_batches",
         include_str!("migrations/004_add_recipes_and_batches.sql"),
+    )
+    .await?;
+    run_migration(
+        pool,
+        5,
+        "005_add_customers_and_orders",
+        include_str!("migrations/005_add_customers_and_orders.sql"),
     )
     .await?;
 
@@ -159,6 +166,7 @@ pub async fn seed_sample_data(pool: &SqlitePool) -> Result<(), String> {
             unit: "個".into(),
             current_stock: stock,
             low_stock_alert: Some(10),
+            price: Some(150),
             note: Some("100g 手工皂".into()),
         };
         products.push(create_product(pool, &product).await?);

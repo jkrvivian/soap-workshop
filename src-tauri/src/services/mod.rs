@@ -1,7 +1,9 @@
 pub mod backup;
 pub mod batches;
+pub mod customers;
 pub mod excel;
 pub mod items;
+pub mod orders;
 pub mod recipes;
 pub mod settings;
 pub mod stock;

@@ -10,6 +10,8 @@ import {
   ChevronRight,
   Beaker,
   Factory,
+  ShoppingBag,
+  Wallet,
 } from "lucide-react";
 
 import { api } from "../api";
@@ -18,11 +20,12 @@ import { primaryButton } from "../components/ui";
 import {
   BackupStatus,
   Batch,
+  Order,
   Movement,
   Material,
   Product,
 } from "../types/type";
-import { formatQty, today } from "../utils/format";
+import { daysBetween, formatMoney, formatQty, today } from "../utils/format";
 import MovementRow from "../components/MovementRow";
 
 export default function Dashboard() {
@@ -32,6 +35,7 @@ export default function Dashboard() {
   const [products, setProducts] = useState<Product[]>([]);
   const [recentMovements, setRecentMovements] = useState<Movement[]>([]);
 
+  const [orders, setOrders] = useState<Order[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [backupWarning, setBackupWarning] = useState<string | null>(null);
 
@@ -47,6 +51,7 @@ export default function Dashboard() {
       const movements = await invoke<Movement[]>("list_recent_movements");
       setRecentMovements(movements);
       setBatches(await api.listBatches());
+      setOrders(await api.listOrders());
       const backup = await invoke<BackupStatus>("get_backup_status");
       setBackupWarning(backup.warning);
     } catch (e) {
@@ -63,6 +68,13 @@ export default function Dashboard() {
 
   const curing = batches.filter((b) => b.status === "curing");
   const readyCount = curing.filter((b) => b.ready_on! <= today()).length;
+
+  const openCount = orders.filter((o) => o.status === "open").length;
+  // Delivered but not paid, the longest wait first.
+  const unpaid = orders
+    .filter((o) => o.status === "delivered" && o.balance > 0)
+    .sort((a, b) => a.delivered_on!.localeCompare(b.delivered_on!));
+  const owed = unpaid.reduce((sum, o) => sum + o.balance, 0);
 
   const lowStockItems = [
     ...materials.map((item) => ({ item, key: `material-${item.id}` })),
@@ -99,6 +111,12 @@ export default function Dashboard() {
           >
             <Factory size={16} /> 開始製作
           </button>
+          <button
+            onClick={() => navigate("/orders", { state: { create: true } })}
+            className={primaryButton}
+          >
+            <ShoppingBag size={16} /> 新增訂單
+          </button>
         </div>
       </div>
 
@@ -122,7 +140,7 @@ export default function Dashboard() {
         </button>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <StatCard
           icon={<Beaker className="text-soap-wood group-hover:text-white" />}
           label="原料種類"
@@ -144,9 +162,52 @@ export default function Dashboard() {
           unit="批"
           onClick={() => navigate("/batches")}
         />
+        <StatCard
+          icon={
+            <ShoppingBag className="text-soap-wood group-hover:text-white" />
+          }
+          label="未交貨訂單"
+          value={openCount}
+          unit="筆"
+          onClick={() => navigate("/orders", { state: { filter: "未交貨" } })}
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        {unpaid.length > 0 && (
+          <section className="lg:col-span-2 space-y-4">
+            <div className="flex items-center justify-between px-2">
+              <h2 className="text-lg font-bold text-soap-stone flex items-center gap-2">
+                <Wallet className="text-orange-600" size={20} /> 待收款{" "}
+                {formatMoney(owed)}
+              </h2>
+              <button
+                onClick={() =>
+                  navigate("/orders", { state: { filter: "未結清" } })
+                }
+                className="text-xs font-bold text-soap-wood hover:underline flex items-center"
+              >
+                前往收款 <ChevronRight size={14} />
+              </button>
+            </div>
+            <ul className="bg-white rounded-2xl shadow-sm border border-stone-200 divide-y divide-stone-100">
+              {unpaid.map((o) => (
+                <li key={o.id} className="p-4 flex gap-4">
+                  <span className="font-bold flex-1">
+                    {o.customer_name ?? "現場客人"}
+                  </span>
+                  <span className="text-soap-accent">
+                    {o.delivered_on} 交貨，已{" "}
+                    {daysBetween(o.delivered_on!, today())} 天
+                  </span>
+                  <span className="font-bold w-28 text-right">
+                    {formatMoney(o.balance)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {curing.length > 0 && (
           <section className="lg:col-span-2 space-y-4">
             <div className="flex items-center justify-between px-2">

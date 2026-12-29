@@ -21,6 +21,9 @@ export interface Product {
   current_stock: number;
   low_stock_alert: number | null;
   stock_status: StockStatus;
+  price: number | null;
+  /** Promised to open orders. */
+  reserved: number;
   note: string | null;
   created_at: string;
 }
@@ -35,6 +38,8 @@ export interface Movement {
   action_type: MovementActionType;
   reason: MovementReason | null;
   batch_no: string | null;
+  order_id: number | null;
+  can_undo: boolean;
   note: string | null;
   created_at: string;
 }
@@ -176,4 +181,71 @@ export interface NewBatch {
   items: Ingredient[];
   note: string | null;
   started_on: string | null;
+}
+
+export interface NewCustomer {
+  name: string;
+  phone: string | null;
+  email: string | null;
+  note: string | null;
+}
+
+export interface Customer extends NewCustomer {
+  id: number;
+  archived_at: string | null;
+  order_count: number;
+  total: number;
+  owed: number;
+  last_order_on: string | null;
+}
+
+export const ORDER_STATUS = {
+  open: "未交貨",
+  delivered: "已交貨",
+  cancelled: "已取消",
+} as const;
+
+export interface NewOrder {
+  customer_id: number | null;
+  order_date: string;
+  channel: string | null;
+  note: string | null;
+  items: { product_id: number; quantity: number; unit_price: number }[];
+}
+
+export interface NewPayment {
+  order_id: number;
+  paid_on: string;
+  amount: number;
+  method: string | null;
+  note: string | null;
+}
+
+export interface Order {
+  id: number;
+  customer_id: number | null;
+  customer_name: string | null;
+  status: keyof typeof ORDER_STATUS;
+  order_date: string;
+  delivered_on: string | null;
+  channel: string | null;
+  note: string | null;
+  total: number;
+  paid: number;
+  /** Still to be paid. Negative when a cancelled order needs a refund. */
+  balance: number;
+  items: {
+    id: number;
+    product_id: number;
+    product_name: string;
+    quantity: number;
+    unit_price: number;
+  }[];
+  payments: {
+    id: number;
+    paid_on: string;
+    amount: number;
+    method: string | null;
+    note: string | null;
+  }[];
 }

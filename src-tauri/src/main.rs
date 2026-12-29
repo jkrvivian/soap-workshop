@@ -90,6 +90,7 @@ fn main() {
             commands::movement_cmd::list_movements,
             commands::movement_cmd::add_inventory,
             commands::movement_cmd::list_recent_movements,
+            commands::movement_cmd::undo_movement,
             commands::recipe_cmd::list_recipes,
             commands::recipe_cmd::save_recipe,
             commands::recipe_cmd::archive_recipe,
@@ -99,6 +100,15 @@ fn main() {
             commands::batch_cmd::finish_batch,
             commands::batch_cmd::fail_batch,
             commands::batch_cmd::cancel_batch,
+            commands::order_cmd::list_customers,
+            commands::order_cmd::save_customer,
+            commands::order_cmd::set_customer_archived,
+            commands::order_cmd::list_orders,
+            commands::order_cmd::save_order,
+            commands::order_cmd::deliver_order,
+            commands::order_cmd::cancel_order,
+            commands::order_cmd::add_payment,
+            commands::order_cmd::void_payment,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
