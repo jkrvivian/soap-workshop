@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useRef } from "react";
 import { AlertCircle, ChevronLeft, Plus } from "lucide-react";
 
 export const inputClass =
@@ -92,6 +92,34 @@ export function FormPage({
         <div className="p-8">{children}</div>
       </Card>
     </div>
+  );
+}
+
+/** A pop-up window over the page. Esc closes it. */
+export function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: (close: () => void) => ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => ref.current?.showModal(), []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label={title}
+      onClose={onClose}
+      className="m-auto w-full max-w-xl rounded-xl shadow-lg backdrop:bg-black/40"
+    >
+      <h2 className="px-8 py-4 bg-stone-50 border-b border-stone-200 font-bold">
+        {title}
+      </h2>
+      {/* Closing the window itself puts the focus back where it was. */}
+      <div className="p-8">{children(() => ref.current?.close())}</div>
+    </dialog>
   );
 }
 

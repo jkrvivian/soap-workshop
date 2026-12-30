@@ -16,9 +16,8 @@ pub async fn list_materials(pool: State<'_, SqlitePool>) -> Result<Vec<Material>
 pub async fn add_material(
     pool: State<'_, SqlitePool>,
     material: CreateMaterialRequest,
-) -> Result<(), String> {
-    items::create_material(&pool, &material).await?;
-    Ok(())
+) -> Result<i64, String> {
+    items::create_material(&pool, &material).await
 }
 
 #[tauri::command]

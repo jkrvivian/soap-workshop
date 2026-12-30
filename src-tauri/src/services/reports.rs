@@ -161,9 +161,7 @@ mod tests {
         let soap = product(&pool, "橄欖油皂", 0).await;
         // Midday UTC, so the local day is the same in Taiwan and in CI.
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO recipes (id, product_id, name, yield_qty, cure_days, created_at)
-             VALUES (1, {soap}, 'r', 10, 0, 'now');
-             INSERT INTO production_batches
+            "INSERT INTO production_batches
              (id, recipe_id, product_id, status, planned_qty, actual_qty, cure_days, ended_at, created_at)
              VALUES (1, 1, {soap}, 'finished', 10, 10, 0, '2026-03-05T06:00:00+00:00', 'now'),
                     (2, 1, {soap}, 'finished', 10, 30, 0, '2026-03-06T06:00:00+00:00', 'now'),

@@ -333,7 +333,9 @@ function CreateForm({
 
   useEffect(() => {
     api.listRecipes().then(
-      (all) => {
+      (saved) => {
+        // Blank ones can't be made until their ingredients are filled in.
+        const all = saved.filter((r) => r.items.length > 0);
         setRecipes(all);
         choose(all.find((r) => r.id === recipeId) ?? null);
       },
@@ -383,7 +385,7 @@ function CreateForm({
     );
 
   if (recipes?.length === 0)
-    return <Empty>還沒有配方，請先到「配方」頁新增。</Empty>;
+    return <Empty>還沒有可製作的配方，請先到「配方」頁新增或填寫用料。</Empty>;
 
   return (
     <form

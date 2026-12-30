@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { Link } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Plus,
@@ -34,6 +35,8 @@ export default function Products() {
   // UI mode switching
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [selectedItem, setSelectedItem] = useState<Product | null>(null);
+
+  const [added, setAdded] = useState<{ id: number; name: string } | null>(null);
 
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ItemSort>("name");
@@ -83,6 +86,7 @@ export default function Products() {
   );
 
   const openAdd = () => {
+    setAdded(null);
     setSelectedItem(null);
     setIsDirty(false);
     setViewMode("add");
@@ -113,6 +117,22 @@ export default function Products() {
             <Plus size={18} /> 新增產品 (Alt+N)
           </button>
         </div>
+
+        {added && (
+          <div
+            role="status"
+            className="bg-white border border-stone-200 rounded-lg p-4 flex items-center justify-between gap-3"
+          >
+            <span>已新增「{added.name}」，並建立一份待填用料的配方。</span>
+            <Link
+              to="/recipes"
+              state={{ fillInProductId: added.id }}
+              className="font-bold text-soap-wood underline whitespace-nowrap"
+            >
+              填寫用料
+            </Link>
+          </div>
+        )}
 
         {/* filters */}
         <div className="flex gap-4 overflow-x-auto pb-2 items-center">
@@ -281,6 +301,7 @@ export default function Products() {
               key={viewMode === "add" ? "add" : selectedItem?.id}
               viewMode={viewMode}
               item={selectedItem!}
+              onAdded={(id, name) => setAdded({ id, name })}
               onFinish={() => {
                 setIsDirty(false);
                 setViewMode("list");
@@ -297,10 +318,12 @@ export default function Products() {
 function CreateEditForm({
   viewMode,
   item,
+  onAdded,
   onFinish,
 }: {
   viewMode: "add" | "edit";
   item: Product;
+  onAdded: (id: number, name: string) => void;
   onFinish: () => void;
 }) {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -311,7 +334,7 @@ function CreateEditForm({
 
     try {
       if (viewMode === "add") {
-        await invoke("add_product", {
+        const id = await invoke<number>("add_product", {
           product: {
             name: String(payload.name),
             category: String(payload.category),
@@ -324,6 +347,7 @@ function CreateEditForm({
             note: payload.note ? String(payload.note) : null,
           },
         });
+        onAdded(id, String(payload.name).trim());
       } else if (viewMode === "edit") {
         await invoke("update_product", {
           id: item?.id,

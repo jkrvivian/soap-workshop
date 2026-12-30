@@ -16,9 +16,8 @@ pub async fn list_products(pool: State<'_, SqlitePool>) -> Result<Vec<Product>, 
 pub async fn add_product(
     pool: State<'_, SqlitePool>,
     product: CreateProductRequest,
-) -> Result<(), String> {
-    items::create_product(&pool, &product).await?;
-    Ok(())
+) -> Result<i64, String> {
+    items::create_product(&pool, &product).await
 }
 
 #[tauri::command]

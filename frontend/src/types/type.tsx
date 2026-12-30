@@ -115,7 +115,10 @@ export interface BackupStatus {
 }
 
 /** When an ingredient is deducted. */
-export const STAGES = { start: "製作時", finish: "包裝時" } as const;
+export const STAGES = {
+  start: "開始製作時",
+  finish: "完成包裝時",
+} as const;
 export type Stage = keyof typeof STAGES;
 
 export interface Ingredient {
