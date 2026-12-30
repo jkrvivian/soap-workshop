@@ -1,6 +1,7 @@
 name: Windows installer
 
-# Run by hand from the Actions tab, or by pushing a tag such as v0.1.0.
+# Pushing a tag such as v0.1.0 builds the installer and publishes a release.
+# Running it by hand from the Actions tab only builds the installer.
 on:
   workflow_dispatch:
   push:
@@ -17,13 +18,56 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Check that the versions match
+        shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          if [ "$cargo" != "$version" ]; then
+            echo "::error::Cargo.toml has $cargo, tauri.conf.json has $version"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, the app version is $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
       - run: npm ci
       - run: npm ci --prefix frontend
       - run: npm run build
+      - name: Give the installer a short name
+        shell: bash
+        run: mv target/release/bundle/nsis/*-setup.exe "soap-studio-$VERSION-setup.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: soap-workshop-installer
-          path: target/release/bundle/nsis/*-setup.exe
+          path: soap-studio-*-setup.exe
           if-no-files-found: error
+
+  # Separate, so the build itself can't write to the repository.
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: soap-workshop-installer
+      - name: Publish the release
+        run: |
+          tag=$GITHUB_REF_NAME
+          # A release made by hand is kept and only gets the installer.
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            title="Soap Studio $(echo "${tag#v}" | sed 's/-beta\./ beta /')"
+            options=(--verify-tag --generate-notes --title "$title")
+            case $tag in *-*) options+=(--prerelease) ;; esac
+            gh release create "$tag" "${options[@]}"
+          fi
+          gh release upload "$tag" soap-studio-*-setup.exe

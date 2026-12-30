@@ -37,11 +37,16 @@ Changing the database? Read the
 
 ## Windows release
 
-1. Set the new version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
-2. Push a tag such as `v0.1.0`, or run **Windows installer** from the GitHub
-   Actions tab.
-3. Download the `soap-workshop-installer` artifact from that run.
-4. Go through the checklist below before using it for real records.
+1. Set the new version, such as `0.1.0-beta.2` for a test version or `0.1.0`,
+   in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`. Run `cargo check`
+   to update `Cargo.lock`, and commit.
+2. Push a tag with the same version, such as `v0.1.0-beta.2`. GitHub builds the
+   installer and publishes it under **Releases**, a beta as a pre-release.
+3. Go through the checklist below before using it for real records.
+
+Never move a published tag: release a fix as a new version. To build an installer
+without a release, run **Windows installer** from the GitHub Actions tab (only
+there once the workflow is on `main`) and download the artifact.
 
 The installer needs no administrator rights. It is not signed, so Windows
 SmartScreen warns about it: choose **More info**, then **Run anyway**. Windows 11
