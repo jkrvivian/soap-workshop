@@ -299,6 +299,7 @@ mod tests {
     use crate::models::customer::SaveCustomerRequest;
     use crate::models::order::NewOrderItem;
     use crate::services::batches::tests::{day, product};
+    use crate::services::stock::list_movements;
     use crate::services::{customers, items};
 
     const TODAY: &str = "2026-12-29";
@@ -420,6 +421,10 @@ mod tests {
             .unwrap();
         assert_eq!(on_hand, 10);
         assert_eq!(list(&pool).await.unwrap()[0].balance, -600);
+        // Only the delivery happened on that day, not its return.
+        let movements = list_movements(&pool, Some(4)).await.unwrap();
+        let days: Vec<_> = movements.iter().map(|m| m.happened_on.as_deref()).collect();
+        assert_eq!(days, [None, None, Some(TODAY), Some(TODAY)]);
 
         assert!(add_payment(&pool, &payment(id, 601), today).await.is_err());
         add_payment(&pool, &payment(id, 600), today).await.unwrap();

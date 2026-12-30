@@ -219,7 +219,8 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
         "庫存異動",
         &[
             ("ID", 6.0),
-            ("時間", 20.0),
+            ("紀錄時間", 20.0),
+            ("進貨／交貨／製作日", 20.0),
             ("項目類型", 10.0),
             ("項目名稱", 20.0),
             ("操作類型", 10.0),
@@ -241,6 +242,7 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
                 vec![
                     m.id.into(),
                     Cell::Time(m.created_at),
+                    m.happened_on.into(),
                     if m.item_type == "material" {
                         "原料"
                     } else {

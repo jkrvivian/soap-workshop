@@ -1,5 +1,5 @@
 import { Movement, MOVEMENT_REASONS } from "../types/type";
-import { formatMoney } from "../utils/format";
+import { formatMoney, toDay } from "../utils/format";
 import { ArrowDownCircle, ArrowUpCircle, RefreshCw, Undo2 } from "lucide-react";
 import { formatStock, shownUnit } from "../utils/units";
 
@@ -17,6 +17,13 @@ export default function MovementRow({
         {new Date(m.created_at).toLocaleString("zh-TW", {
           hour12: false,
         })}
+        {/* Only when it was typed in on another day. */}
+        {m.happened_on && m.happened_on !== toDay(new Date(m.created_at)) && (
+          <span className="block font-bold text-soap-stone whitespace-nowrap">
+            {m.order_id ? "交貨日" : m.batch_no ? "製作日" : "進貨日"}{" "}
+            {m.happened_on}
+          </span>
+        )}
       </td>
       <td className="px-6 py-4">
         {m.action_type === "in" && (

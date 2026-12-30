@@ -161,7 +161,7 @@ export default function StockMovements() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200 text-xs uppercase tracking-wider font-bold text-stone-500">
-                <th className="px-6 py-4">時間</th>
+                <th className="px-6 py-4">紀錄時間</th>
                 <th className="px-6 py-4">類型</th>
                 <th className="px-6 py-4">項目名稱</th>
                 <th className="px-6 py-4 text-right">數量</th>

@@ -295,6 +295,7 @@ pub mod tests {
     use crate::models::material::CreateMaterialRequest;
     use crate::models::product::CreateProductRequest;
     use crate::models::recipe::SaveRecipeRequest;
+    use crate::services::stock::list_movements;
     use crate::services::{items, recipes};
 
     pub fn day(value: &str) -> NaiveDate {
@@ -431,6 +432,11 @@ pub mod tests {
         assert_eq!(batch.status, "finished");
         assert_eq!(batch.items[0].planned_qty, 700.0);
         assert_eq!(batch.items[0].actual_qty, Some(710.0));
+
+        // Newest first: bars and paper at the end, then lye and oil at the start
+        let movements = list_movements(&pool, Some(4)).await.unwrap();
+        let days: Vec<_> = movements.iter().map(|m| m.happened_on.as_deref()).collect();
+        assert_eq!(days, [None, None, Some("2026-12-29"), Some("2026-12-29")]);
     }
 
     #[tokio::test]

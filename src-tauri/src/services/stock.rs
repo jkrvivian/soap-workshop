@@ -182,6 +182,15 @@ macro_rules! select_movements {
     ($tail:literal) => {
         concat!(
             "SELECT il.*, b.batch_no, s.name AS supplier_name,
+                CASE
+                    WHEN il.reverses_log_id IS NOT NULL THEN NULL
+                    WHEN il.order_id IS NOT NULL THEN o.delivered_on
+                    -- Later ones are for packing, which has no day of its own.
+                    WHEN il.batch_id IS NOT NULL THEN
+                        CASE WHEN b.ended_at IS NULL OR il.created_at < b.ended_at
+                             THEN b.started_on END
+                    ELSE l.received_on
+                END AS happened_on,
                 COALESCE(m.name, p.name) AS item_name,
                 COALESCE(m.unit, p.unit) AS item_unit,
                 m.display_unit AS item_display_unit,
@@ -194,7 +203,9 @@ macro_rules! select_movements {
              LEFT JOIN materials m ON il.item_type = 'material' AND il.item_id = m.id
              LEFT JOIN products p ON il.item_type = 'product' AND il.item_id = p.id
              LEFT JOIN production_batches b ON b.id = il.batch_id
-             LEFT JOIN suppliers s ON s.id = il.supplier_id ",
+             LEFT JOIN suppliers s ON s.id = il.supplier_id
+             LEFT JOIN sales_orders o ON o.id = il.order_id
+             LEFT JOIN material_lots l ON l.log_id = il.id ",
             $tail
         )
     };
@@ -405,6 +416,8 @@ mod tests {
         let amounts: Vec<_> = purchases.iter().map(|p| p.change_amount).collect();
         assert_eq!(amounts, [4.0, 1.0]);
         assert_eq!(purchases[0].supplier_name.as_deref(), Some("油行"));
+        // The day it arrived, not the day it was typed in
+        assert_eq!(purchases[0].happened_on.as_deref(), Some("2026-01-01"));
 
         // The same as filtering the whole history
         let mut all = list_movements(&pool, None).await.unwrap();

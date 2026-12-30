@@ -21,6 +21,9 @@ pub struct Movement {
     pub supplier_id: Option<i64>,
     pub supplier_name: Option<String>,
     pub total_cost: Option<i64>,
+    /// The day given for a purchase, a delivery or the start of a batch. It can
+    /// be earlier than `created_at`, when the movement was typed in.
+    pub happened_on: Option<String>,
     pub is_undone: bool, // computed
     pub can_undo: bool,  // computed
     pub note: Option<String>,

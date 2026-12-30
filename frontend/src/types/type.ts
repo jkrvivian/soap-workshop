@@ -47,6 +47,8 @@ export interface Movement {
   supplier_id: number | null;
   supplier_name: string | null;
   total_cost: number | null;
+  /** The day given for a purchase, a delivery or the start of a batch. */
+  happened_on: string | null;
   is_undone: boolean;
   can_undo: boolean;
   note: string | null;
