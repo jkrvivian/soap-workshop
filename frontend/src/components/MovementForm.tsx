@@ -12,7 +12,8 @@ import {
   quantityStep,
 } from "../types/type";
 import { formatQty, today } from "../utils/format";
-import { Field, inputClass, primaryButton } from "./ui";
+import { useSave } from "../utils/useSave";
+import { ErrorBox, Field, inputClass, primaryButton } from "./ui";
 
 const REASONS: Record<
   MovementActionType,
@@ -44,8 +45,9 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
   const [qtyText, setQtyText] = useState("");
   const [useLargeUnit, setUseLargeUnit] = useState(false);
   const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
+  const { saving, error, save } = useSave(onFinish);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [suppliersError, setSuppliersError] = useState<string | null>(null);
   const [supplierId, setSupplierId] = useState("");
   const [totalCost, setTotalCost] = useState("");
   const [receivedOn, setReceivedOn] = useState(today());
@@ -57,7 +59,7 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
     if (itemType !== "material") return;
     api.listSuppliers().then(
       (all) => setSuppliers(all.filter((s) => !s.archived_at)),
-      (e) => console.error("無法讀取供應商", e),
+      (e) => setSuppliersError(`無法讀取供應商: ${e}`),
     );
   }, [itemType]);
 
@@ -78,11 +80,10 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
     setReason(REASONS[next][itemType][0]);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
-    try {
-      await api.addMovement({
+    save(() =>
+      api.addMovement({
         item_id: item.id,
         item_type: itemType,
         change_amount: qty,
@@ -97,13 +98,8 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
               expires_on: expiresOn || null,
             }
           : null,
-      });
-      onFinish();
-    } catch (err) {
-      alert(`異動失敗: ${err}`);
-    } finally {
-      setSaving(false);
-    }
+      }),
+    );
   };
 
   return (
@@ -237,6 +233,7 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
         />
       </Field>
 
+      <ErrorBox error={error ?? suppliersError} />
       <button
         disabled={!isValid || saving}
         className={`${primaryButton} w-full`}

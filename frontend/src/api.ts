@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  BackupStatus,
   Batch,
   Customer,
   Ingredient,
@@ -9,9 +10,11 @@ import {
   Movement,
   NewBatch,
   NewCustomer,
+  NewMaterial,
   NewMovement,
   NewOrder,
   NewPayment,
+  NewProduct,
   NewRecipe,
   NewSupplier,
   Order,
@@ -19,13 +22,30 @@ import {
   Recipe,
   Report,
   Supplier,
+  UpdateMaterial,
+  UpdateProduct,
 } from "./types/type";
 
 /** Backend commands, with their names and types in one place. */
 export const api = {
   listMaterials: () => invoke<Material[]>("list_materials"),
+  addMaterial: (req: NewMaterial) =>
+    invoke<number>("add_material", { material: req }),
+  updateMaterial: (id: number, req: UpdateMaterial) =>
+    invoke<null>("update_material", { id, req }),
+  removeMaterial: (id: number) =>
+    invoke("remove_material", { material: { id } }),
+
   listProducts: () => invoke<Product[]>("list_products"),
+  addProduct: (req: NewProduct) =>
+    invoke<number>("add_product", { product: req }),
+  updateProduct: (id: number, req: UpdateProduct) =>
+    invoke<null>("update_product", { id, req }),
+  removeProduct: (id: number) => invoke("remove_product", { product: { id } }),
+
   listMovements: () => invoke<Movement[]>("list_movements"),
+  listRecentMovements: () => invoke<Movement[]>("list_recent_movements"),
+  listPurchases: () => invoke<Movement[]>("list_purchases"),
   addMovement: (req: NewMovement) => invoke("add_inventory", { req }),
   undoMovement: (id: number) => invoke("undo_movement", { id }),
 
@@ -74,4 +94,13 @@ export const api = {
   cancelOrder: (id: number) => invoke("cancel_order", { id }),
   addPayment: (req: NewPayment) => invoke("add_payment", { req }),
   voidPayment: (id: number) => invoke("void_payment", { id }),
+
+  getBackupStatus: () => invoke<BackupStatus>("get_backup_status"),
+  exportDatabase: () => invoke("export_database"),
+  exportDatabaseExcel: () => invoke("export_database_excel"),
+  importDatabase: () => invoke("import_database"),
+  chooseBackupFolder: () => invoke("choose_backup_folder"),
+  clearBackupFolder: () => invoke("clear_backup_folder"),
+  openBackupFolder: () => invoke("open_backup_folder"),
+  openLogFolder: () => invoke("open_log_folder"),
 };

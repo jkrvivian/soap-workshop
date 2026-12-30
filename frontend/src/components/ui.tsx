@@ -15,11 +15,14 @@ export function PageHeader({
   subtitle,
   addLabel,
   onAdd,
+  children,
 }: {
   title: string;
   subtitle: string;
   addLabel?: string;
   onAdd?: () => void;
+  /** Other buttons for the page. */
+  children?: ReactNode;
 }) {
   return (
     <div className="flex justify-between items-end gap-4">
@@ -32,6 +35,9 @@ export function PageHeader({
           <Plus size={18} /> {addLabel} (Alt+N)
         </button>
       )}
+      {children && (
+        <div className="flex flex-wrap justify-end gap-3">{children}</div>
+      )}
     </div>
   );
 }
@@ -39,7 +45,10 @@ export function PageHeader({
 export function ErrorBox({ error }: { error: string | null }) {
   if (!error) return null;
   return (
-    <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center gap-3">
+    <div
+      role="alert"
+      className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center gap-3"
+    >
       <AlertCircle className="text-red-600 shrink-0" size={20} />
       <p className="text-red-600 font-medium">{error}</p>
     </div>

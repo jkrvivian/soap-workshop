@@ -33,7 +33,7 @@ export default function MovementRow({
           </span>
         )}
       </td>
-      <td className="px-6 py-4 text-soap-stone">
+      <td className="px-6 py-4 text-soap-stone min-w-48">
         <span className="text-[10px] bg-stone-100 text-stone-400 px-1 rounded mr-2 uppercase">
           {m.item_type === "material" ? "原" : "成"}
         </span>
@@ -49,7 +49,7 @@ export default function MovementRow({
           {m.item_unit}
         </span>
       </td>
-      <td className="px-6 py-4 text-sm text-soap-accent truncate max-w-[200px]">
+      <td className="px-6 py-4 text-sm text-soap-accent min-w-48 wrap-anywhere">
         {[
           m.reason && MOVEMENT_REASONS[m.reason],
           m.batch_no,

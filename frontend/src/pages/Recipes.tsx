@@ -18,14 +18,15 @@ import { MaterialForm } from "../components/MaterialForm";
 import { Material, Product, Recipe, Stage, STAGES } from "../types/type";
 import { formatMoney, formatQty, formatUnitCost } from "../utils/format";
 import { batchCost, possibleBatches, shortages } from "../utils/production";
-import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
+import { useEditing } from "../utils/useEditing";
 
 export default function Recipes() {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Recipe | "new" | null>(null);
-  const [isDirty, setIsDirty] = useState(false);
+  const { editing, open, close, leave, markDirty } = useEditing<Recipe | "new">(
+    "new",
+  );
   const navigate = useNavigate();
   // Set when coming from a new product, to open its blank recipe once.
   const toFillIn = useRef<number | undefined>(
@@ -41,7 +42,7 @@ export default function Recipes() {
         (r) => r.product_id === toFillIn.current && r.items.length === 0,
       );
       toFillIn.current = undefined;
-      if (blank) setEditing(blank);
+      if (blank) open(blank);
     } catch (e) {
       setError(`無法讀取配方: ${e}`);
     } finally {
@@ -51,17 +52,6 @@ export default function Recipes() {
   useEffect(() => {
     load();
   }, [load]);
-
-  const open = (recipe: Recipe | "new") => {
-    setIsDirty(false);
-    setEditing(recipe);
-  };
-  const leave = async () => {
-    if (editing && (await confirmDiscard(isDirty))) setEditing(null);
-  };
-  useShortcuts(() => {
-    if (!editing) open("new");
-  }, leave);
 
   const archive = async (recipe: Recipe) => {
     if (
@@ -84,11 +74,11 @@ export default function Recipes() {
         title={editing === "new" ? "新增配方" : `編輯配方：${editing.name}`}
         onBack={leave}
       >
-        <div onChange={() => setIsDirty(true)}>
+        <div onChange={markDirty}>
           <RecipeForm
             recipe={editing === "new" ? null : editing}
             onFinish={() => {
-              setEditing(null);
+              close();
               load();
             }}
           />
@@ -487,7 +477,6 @@ function RecipeForm({
         <Modal title="新增原料" onClose={() => setAddingFor(null)}>
           {(close) => (
             <MaterialForm
-              viewMode="add"
               item={null}
               onFinish={async (id) => {
                 if (id !== undefined) await chooseAdded(addingFor, id);

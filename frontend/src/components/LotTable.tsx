@@ -1,8 +1,9 @@
+import { useState } from "react";
 import { api } from "../api";
 import { Lot } from "../types/type";
 import { formatMoney, formatQty } from "../utils/format";
 import { ExpiryLabel } from "./ExpiryLabel";
-import { Card, Empty, secondaryButton } from "./ui";
+import { Card, Empty, ErrorBox, secondaryButton } from "./ui";
 
 /** What is left of each purchase, the first to expire first. */
 export function LotTable({
@@ -12,19 +13,22 @@ export function LotTable({
   lots: Lot[];
   onChange: () => void;
 }) {
+  const [error, setError] = useState<string | null>(null);
   const discard = async (lot: Lot) => {
     const amount = `${lot.material_name} ${formatQty(lot.qty_remaining, lot.unit)}`;
     if (!(await window.confirm(`確定要報廢 ${amount} 嗎？會從庫存扣除。`)))
       return;
+    setError(null);
     try {
       await api.discardLot(lot.id);
       onChange();
     } catch (e) {
-      alert(`報廢失敗: ${e}`);
+      setError(`報廢失敗: ${e}`);
     }
   };
   return (
     <Card title="在庫進貨與有效期限">
+      <ErrorBox error={error} />
       {lots.length === 0 ? (
         <Empty>以「進貨」入庫並填寫有效期限後，會顯示在這裡。</Empty>
       ) : (

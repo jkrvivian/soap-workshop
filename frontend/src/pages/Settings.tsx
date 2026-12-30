@@ -1,140 +1,81 @@
-import { invoke } from "@tauri-apps/api/core";
-import { api } from "../api";
-import { BackupStatus, DeletedItem } from "../types/type";
-import { useCallback, useEffect, useState } from "react";
+import { ReactNode, useCallback, useEffect, useState } from "react";
 import {
-  Settings as SettingsIcon,
+  AlertTriangle,
   Database,
   Download,
-  Upload,
-  AlertCircle,
-  AlertTriangle,
   FileText,
   FolderOpen,
   History,
   Trash2,
+  Upload,
 } from "lucide-react";
-
-import { secondaryButton } from "../components/ui";
+import { api } from "../api";
+import { Card, ErrorBox, PageHeader, secondaryButton } from "../components/ui";
+import { BackupStatus, DeletedItem } from "../types/type";
 import { formatQty } from "../utils/format";
 
 export default function Settings() {
   const [error, setError] = useState<string | null>(null);
-
   const [status, setStatus] = useState<BackupStatus | null>(null);
-
   const [deleted, setDeleted] = useState<DeletedItem[]>([]);
 
-  const loadStatus = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
-      setStatus(await invoke<BackupStatus>("get_backup_status"));
-      setDeleted(await api.listDeletedItems());
+      // Each part is shown even if the other one fails.
+      await Promise.all([
+        api.getBackupStatus().then(setStatus),
+        api.listDeletedItems().then(setDeleted),
+      ]);
     } catch (e) {
       setError(`無法讀取設定: ${e}`);
     }
   }, []);
-
   useEffect(() => {
-    loadStatus();
-  }, [loadStatus]);
+    load();
+  }, [load]);
 
-  const run = async (command: string, failure: string) => {
+  const run = async (action: () => Promise<unknown>, failure: string) => {
     setError(null);
     try {
-      await invoke(command);
-      await loadStatus();
+      await action();
+      await load();
     } catch (e) {
       setError(`${failure}: ${e}`);
     }
   };
 
-  const restore = async (item: DeletedItem) => {
-    setError(null);
-    try {
-      await api.restoreItem(item.item_type, item.id);
-      await loadStatus();
-    } catch (e) {
-      setError(`還原失敗: ${e}`);
-    }
-  };
-
-  const handleExportDB = () => run("export_database", "備份失敗");
-  const handleExportDBExcel = () => run("export_database_excel", "匯出失敗");
-  const handleImportDB = () => run("import_database", "匯入失敗");
-
   return (
-    <div className="max-w-4xl mx-auto space-y-8 pb-12">
-      <div>
-        <h1 className="text-2xl font-bold text-soap-stone flex items-center gap-2">
-          <SettingsIcon size={24} /> 系統設定
-        </h1>
-        <p className="text-soap-accent">調整工作室系統的使用偏好與資料安全</p>
-      </div>
+    <div className="max-w-4xl mx-auto space-y-6 pb-12">
+      <PageHeader title="系統設定" subtitle="資料備份、還原與已刪除的項目" />
+      <ErrorBox error={error} />
 
-      {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center gap-3">
-          <AlertCircle className="text-red-600" size={20} />
-          <p className="text-red-600 font-medium">{error}</p>
+      <Card
+        title={<Heading icon={<Database size={18} />}>資料維護 (本地)</Heading>}
+      >
+        <div className="p-8 grid grid-cols-2 gap-4">
+          <DataButton
+            icon={<Download size={24} />}
+            label="備份資料庫"
+            hint="匯出為.db 檔案"
+            onClick={() => run(api.exportDatabase, "備份失敗")}
+          />
+          <DataButton
+            icon={<Download size={24} />}
+            label="匯出資料庫"
+            hint="匯出為 Excel 檔案"
+            onClick={() => run(api.exportDatabaseExcel, "匯出失敗")}
+          />
+          <DataButton
+            icon={<Upload size={24} />}
+            label="匯入資料"
+            hint="從備份檔還原"
+            onClick={() => run(api.importDatabase, "匯入失敗")}
+          />
         </div>
-      )}
+      </Card>
 
-      {/* 右側：實際設定內容 */}
-      <div className="space-y-6">
-        {/* 資料維護區塊 */}
-        <section className="bg-white rounded-2xl shadow-sm border border-stone-200 p-8 space-y-6 font-sans">
-          <div className="flex items-center gap-2 text-soap-stone font-bold border-b border-stone-100 pb-4">
-            <Database size={18} className="text-soap-wood" /> 資料維護 (本地)
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <button
-              onClick={handleExportDB}
-              className="p-4 border-2 border-stone-100 rounded-2xl flex flex-col items-center gap-3 hover:border-soap-wood hover:bg-stone-50 transition-all group"
-            >
-              <div className="p-3 bg-soap-beige rounded-full text-soap-wood group-hover:scale-110 transition-transform">
-                <Download size={24} />
-              </div>
-              <div className="text-center">
-                <p className="font-bold text-soap-stone">備份資料庫</p>
-                <p className="text-[14px] text-soap-accent">匯出為.db 檔案</p>
-              </div>
-            </button>
-
-            <button
-              onClick={handleExportDBExcel}
-              className="p-4 border-2 border-stone-100 rounded-2xl flex flex-col items-center gap-3 hover:border-soap-wood hover:bg-stone-50 transition-all group"
-            >
-              <div className="p-3 bg-soap-beige rounded-full text-soap-wood group-hover:scale-110 transition-transform">
-                <Download size={24} />
-              </div>
-              <div className="text-center">
-                <p className="font-bold text-soap-stone">匯出資料庫</p>
-                <p className="text-[14px] text-soap-accent">
-                  匯出為 Excel 檔案
-                </p>
-              </div>
-            </button>
-
-            <button
-              onClick={handleImportDB}
-              className="p-4 border-2 border-stone-100 rounded-2xl flex flex-col items-center gap-3 hover:border-soap-wood hover:bg-stone-50 transition-all group"
-            >
-              <div className="p-3 bg-soap-beige rounded-full text-soap-wood group-hover:scale-110 transition-transform">
-                <Upload size={24} />
-              </div>
-              <div className="text-center">
-                <p className="font-bold text-soap-stone">匯入資料</p>
-                <p className="text-[10px] text-soap-accent">從備份檔還原</p>
-              </div>
-            </button>
-          </div>
-        </section>
-
-        <section className="bg-white rounded-2xl shadow-sm border border-stone-200 p-8 space-y-6 font-sans">
-          <div className="flex items-center gap-2 text-soap-stone font-bold border-b border-stone-100 pb-4">
-            <History size={18} className="text-soap-wood" /> 自動備份
-          </div>
-
+      <Card title={<Heading icon={<History size={18} />}>自動備份</Heading>}>
+        <div className="p-8 space-y-6">
           {status?.warning && (
             <div className="bg-orange-50 border border-orange-200 rounded-lg p-4 flex items-center gap-3">
               <AlertTriangle className="text-orange-600 shrink-0" size={20} />
@@ -157,64 +98,100 @@ export default function Settings() {
 
           <div className="flex flex-wrap gap-3">
             <button
-              onClick={() => run("choose_backup_folder", "設定失敗")}
-              className="flex items-center gap-2 px-4 py-2 border border-stone-200 rounded-lg text-sm font-bold hover:bg-stone-50"
+              onClick={() => run(api.chooseBackupFolder, "設定失敗")}
+              className={secondaryButton}
             >
               選擇第二備份資料夾
             </button>
             {status?.second_folder && (
               <button
-                onClick={() => run("clear_backup_folder", "設定失敗")}
-                className="flex items-center gap-2 px-4 py-2 border border-stone-200 rounded-lg text-sm font-bold hover:bg-stone-50"
+                onClick={() => run(api.clearBackupFolder, "設定失敗")}
+                className={secondaryButton}
               >
                 停用第二備份
               </button>
             )}
             <button
-              onClick={() => run("open_backup_folder", "無法開啟資料夾")}
-              className="flex items-center gap-2 px-4 py-2 border border-stone-200 rounded-lg text-sm font-bold hover:bg-stone-50"
+              onClick={() => run(api.openBackupFolder, "無法開啟資料夾")}
+              className={secondaryButton}
             >
               <FolderOpen size={16} /> 開啟備份資料夾
             </button>
             <button
-              onClick={() => run("open_log_folder", "無法開啟資料夾")}
-              className="flex items-center gap-2 px-4 py-2 border border-stone-200 rounded-lg text-sm font-bold hover:bg-stone-50"
+              onClick={() => run(api.openLogFolder, "無法開啟資料夾")}
+              className={secondaryButton}
             >
               <FileText size={16} /> 開啟記錄檔資料夾
             </button>
           </div>
-        </section>
+        </div>
+      </Card>
 
-        {deleted.length > 0 && (
-          <section className="bg-white rounded-2xl shadow-sm border border-stone-200 p-8 space-y-4">
-            <h2 className="flex items-center gap-2 font-bold border-b border-stone-100 pb-4">
-              <Trash2 size={18} className="text-soap-wood" /> 已刪除的項目
-            </h2>
-            <ul className="divide-y divide-stone-100">
-              {deleted.map((d) => (
-                <li
-                  key={`${d.item_type}-${d.id}`}
-                  className="py-2 flex items-center gap-4"
-                >
-                  <span className="flex-1">
-                    {d.name}{" "}
-                    <span className="text-sm text-soap-accent">
-                      {d.item_type === "material" ? "原料" : "產品"}，庫存{" "}
-                      {formatQty(d.current_stock, d.unit)}
-                    </span>
+      {deleted.length > 0 && (
+        <Card
+          title={<Heading icon={<Trash2 size={18} />}>已刪除的項目</Heading>}
+        >
+          <ul className="px-8 py-4 divide-y divide-stone-100">
+            {deleted.map((d) => (
+              <li
+                key={`${d.item_type}-${d.id}`}
+                className="py-2 flex items-center gap-4"
+              >
+                <span className="flex-1">
+                  {d.name}{" "}
+                  <span className="text-sm text-soap-accent">
+                    {d.item_type === "material" ? "原料" : "產品"}，庫存{" "}
+                    {formatQty(d.current_stock, d.unit)}
                   </span>
-                  <button
-                    onClick={() => restore(d)}
-                    className={secondaryButton}
-                  >
-                    還原
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </div>
+                </span>
+                <button
+                  onClick={() =>
+                    run(() => api.restoreItem(d.item_type, d.id), "還原失敗")
+                  }
+                  className={secondaryButton}
+                >
+                  還原
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
     </div>
+  );
+}
+
+function Heading({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span className="text-soap-wood">{icon}</span> {children}
+    </span>
+  );
+}
+
+function DataButton({
+  icon,
+  label,
+  hint,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  hint: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="p-4 border-2 border-stone-100 rounded-2xl flex flex-col items-center gap-3 hover:border-soap-wood hover:bg-stone-50 transition-all"
+    >
+      <span className="p-3 bg-soap-beige rounded-full text-soap-wood">
+        {icon}
+      </span>
+      <span>
+        <span className="block font-bold">{label}</span>
+        <span className="block text-sm text-soap-accent">{hint}</span>
+      </span>
+    </button>
   );
 }

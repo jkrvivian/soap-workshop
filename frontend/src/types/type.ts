@@ -97,8 +97,6 @@ export interface NewMovement {
   purchase: Purchase | null;
 }
 
-export type ViewMode = "list" | "add" | "edit" | "movement";
-
 export const MATERIAL_UNIT_LIST = ["g", "mL", "個", "張", "捲"] as const;
 export const PRODUCT_UNIT_LIST = ["個", "盒", "組", "瓶"] as const;
 
@@ -336,3 +334,17 @@ export interface Report {
     avg_unit_cost: number | null;
   }[];
 }
+
+export type UpdateMaterial = Pick<
+  Material,
+  "name" | "category" | "low_stock_alert" | "note"
+>;
+export type NewMaterial = UpdateMaterial &
+  Pick<Material, "unit" | "current_stock">;
+
+export type UpdateProduct = Pick<
+  Product,
+  "name" | "category" | "low_stock_alert" | "price" | "note"
+>;
+export type NewProduct = UpdateProduct &
+  Pick<Product, "unit" | "current_stock">;

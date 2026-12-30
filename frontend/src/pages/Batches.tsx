@@ -17,8 +17,8 @@ import {
 import { Batch, BATCH_STATUS, Ingredient, Recipe, Stage } from "../types/type";
 import { formatMoney, formatQty, formatUnitCost, today } from "../utils/format";
 import { Need, scale, shortages } from "../utils/production";
+import { useEditing } from "../utils/useEditing";
 import { useSave } from "../utils/useSave";
-import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
 type View =
   | { mode: "create"; recipeId?: number }
@@ -34,12 +34,18 @@ export default function Batches() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<View | null>(
+  const {
+    editing: view,
+    open,
+    close,
+    leave,
+    markDirty,
+  } = useEditing<View>(
+    { mode: "create" },
     request?.create || request?.recipeId
       ? { mode: "create", recipeId: request.recipeId }
       : null,
   );
-  const [isDirty, setIsDirty] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -55,18 +61,8 @@ export default function Batches() {
     load();
   }, [load]);
 
-  const open = (next: View) => {
-    setIsDirty(false);
-    setView(next);
-  };
-  const leave = async () => {
-    if (view && (await confirmDiscard(isDirty))) setView(null);
-  };
-  useShortcuts(() => {
-    if (!view) open({ mode: "create" });
-  }, leave);
   const finish = () => {
-    setView(null);
+    close();
     load();
   };
 
@@ -93,7 +89,7 @@ export default function Batches() {
         }
         onBack={leave}
       >
-        <div onChange={() => setIsDirty(true)}>
+        <div onChange={markDirty}>
           {view.mode === "create" && (
             <CreateForm recipeId={view.recipeId} onFinish={finish} />
           )}
@@ -212,7 +208,7 @@ function BatchRow({
     <details className="border-b border-stone-100 last:border-0">
       <summary className="px-6 py-4 flex items-center gap-4 cursor-pointer hover:bg-stone-50">
         <span className="font-mono font-bold w-28 shrink-0">
-          {b.batch_no ?? "尚未編號"}
+          {b.batch_no ?? (b.status === "cancelled" ? "未開始" : "尚未編號")}
         </span>
         <span className="flex-1 min-w-0">
           <span className="font-bold">{b.product_name}</span>{" "}

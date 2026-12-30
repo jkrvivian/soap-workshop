@@ -1,14 +1,16 @@
-import { useState, useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { Calendar, Filter, Plus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Calendar } from "lucide-react";
 
 import { api } from "../api";
 import { FilterButton } from "../components/FilterButton";
 import { MovementForm } from "../components/MovementForm";
 import MovementRow from "../components/MovementRow";
 import {
+  Card,
+  Empty,
   ErrorBox,
   FormPage,
+  PageHeader,
   inputClass,
   secondaryButton,
 } from "../components/ui";
@@ -17,191 +19,145 @@ import { isInDayRange } from "../utils/dateRange";
 import { formatQty } from "../utils/format";
 import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
-type ViewMode = "list" | "create";
+const FILTERS: { label: string; matches: (m: Movement) => boolean }[] = [
+  { label: "全部", matches: () => true },
+  {
+    label: "今日",
+    matches: (m) =>
+      new Date(m.created_at).toDateString() === new Date().toDateString(),
+  },
+  { label: "原料類", matches: (m) => m.item_type === "material" },
+  { label: "成品類", matches: (m) => m.item_type === "product" },
+];
+const CUSTOM_DATES = "自訂日期";
 
 export default function StockMovements() {
-  const [movements, setMovements] = useState<Movement[]>([]);
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
-  const [filter, setFilter] = useState<
-    "all" | "today" | "custom" | "material" | "product"
-  >("all");
-  const [startDate, setStartDate] = useState<string>("");
-  const [endDate, setEndDate] = useState<string>("");
+  const [movements, setMovements] = useState<Movement[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const [filter, setFilter] = useState("全部");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  const loadData = async () => {
+  const load = useCallback(async () => {
     try {
-      const data = await invoke<Movement[]>("list_movements");
-      setMovements(data);
+      setMovements(await api.listMovements());
+      setError(null);
     } catch (e) {
-      console.error("載入失敗", e);
+      setError(`無法讀取庫存異動: ${e}`);
     }
-  };
-
-  useEffect(() => {
-    loadData();
   }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const undo = async (m: Movement) => {
     const question = `確定要復原「${m.item_name}」的這筆異動嗎？會新增一筆反向紀錄，原紀錄會保留。`;
     if (!(await window.confirm(question))) return;
     try {
       await api.undoMovement(m.id);
-      await loadData();
+      await load();
     } catch (e) {
-      alert(`復原失敗: ${e}`);
+      setError(`復原失敗: ${e}`);
     }
   };
 
-  const getFilteredMovements = () => {
-    return movements.filter((m) => {
-      switch (filter) {
-        case "today":
-          return (
-            new Date(m.created_at).toDateString() === new Date().toDateString()
-          );
-
-        case "custom":
-          return isInDayRange(m.created_at, startDate, endDate);
-
-        case "material":
-          return m.item_type === "material";
-
-        case "product":
-          return m.item_type === "product";
-
-        case "all":
-        default:
-          return true;
-      }
-    });
-  };
-
-  const filteredMovements = getFilteredMovements();
-
   useShortcuts(
-    () => setViewMode("create"),
+    () => setIsCreating(true),
     () => {},
   );
 
-  // --- 列表畫面 ---
-  if (viewMode === "list") {
+  if (isCreating) {
     return (
-      <div className="space-y-6">
-        <div className="flex justify-between items-end">
-          <div>
-            <h1 className="text-2xl font-bold text-soap-stone font-sans">
-              庫存異動紀錄
-            </h1>
-            <p className="text-soap-accent">追蹤每一克原料與每一塊皂的去向</p>
-          </div>
+      <MovementEntryForm
+        onCancel={() => setIsCreating(false)}
+        onFinish={() => {
+          setIsCreating(false);
+          load();
+        }}
+      />
+    );
+  }
+
+  const matches =
+    FILTERS.find((f) => f.label === filter)?.matches ??
+    ((m: Movement) => isInDayRange(m.created_at, startDate, endDate));
+  const shown = movements?.filter(matches);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="庫存異動紀錄"
+        subtitle="追蹤每一克原料與每一塊皂的去向"
+        addLabel="新增異動"
+        onAdd={() => setIsCreating(true)}
+      />
+      <div className="flex gap-4 overflow-x-auto pb-2 items-center">
+        {FILTERS.map(({ label }) => (
+          <FilterButton
+            key={label}
+            label={label}
+            isActive={filter === label}
+            onClick={() => setFilter(label)}
+          />
+        ))}
+        <FilterButton
+          label={CUSTOM_DATES}
+          icon={<Calendar size={14} />}
+          isActive={filter === CUSTOM_DATES}
+          onClick={() => setShowDatePicker(!showDatePicker)}
+        />
+      </div>
+
+      {showDatePicker && (
+        <div className="flex items-center gap-3 p-4 bg-stone-50 border border-stone-200 rounded-xl">
+          <span className="text-sm font-bold whitespace-nowrap">
+            日期範圍：
+          </span>
+          <input
+            type="date"
+            aria-label="開始日期"
+            value={startDate}
+            onChange={(e) => {
+              setStartDate(e.target.value);
+              setFilter(CUSTOM_DATES);
+            }}
+            className={`${inputClass} max-w-44`}
+          />
+          <span className="text-stone-400">至</span>
+          <input
+            type="date"
+            aria-label="結束日期"
+            value={endDate}
+            onChange={(e) => {
+              setEndDate(e.target.value);
+              setFilter(CUSTOM_DATES);
+            }}
+            className={`${inputClass} max-w-44`}
+          />
           <button
-            onClick={() => setViewMode("create")}
-            className="flex items-center gap-2 bg-soap-wood text-white px-6 py-2.5 rounded-lg shadow hover:bg-soap-stone transition-all"
+            onClick={() => {
+              setStartDate("");
+              setEndDate("");
+              setFilter("全部");
+              setShowDatePicker(false);
+            }}
+            className="px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-lg transition-colors"
           >
-            <Plus size={18} /> 新增異動 (Alt+N)
+            清除
           </button>
         </div>
+      )}
 
-        {/* 快捷篩選列 */}
-        <div className="flex gap-4 overflow-x-auto pb-2 items-center">
-          <button
-            onClick={() => setFilter("all")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all whitespace-nowrap ${
-              filter === "all"
-                ? "bg-soap-wood text-white shadow-sm"
-                : "bg-white border border-stone-200 text-soap-accent hover:border-soap-wood"
-            }`}
-          >
-            <Filter size={14} /> 全部
-          </button>
-          <button
-            onClick={() => setFilter("today")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all whitespace-nowrap ${
-              filter === "today"
-                ? "bg-soap-wood text-white shadow-sm"
-                : "bg-white border border-stone-200 text-soap-accent hover:border-soap-wood"
-            }`}
-          >
-            今日
-          </button>
-          <button
-            onClick={() => setFilter("material")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all whitespace-nowrap ${
-              filter === "material"
-                ? "bg-soap-wood text-white shadow-sm"
-                : "bg-white border border-stone-200 text-soap-accent hover:border-soap-wood"
-            }`}
-          >
-            原料類
-          </button>
-          <button
-            onClick={() => setFilter("product")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all whitespace-nowrap ${
-              filter === "product"
-                ? "bg-soap-wood text-white shadow-sm"
-                : "bg-white border border-stone-200 text-soap-accent hover:border-soap-wood"
-            }`}
-          >
-            成品類
-          </button>
-
-          {/* Date Range Picker Toggle */}
-          <button
-            onClick={() => setShowDatePicker(!showDatePicker)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all whitespace-nowrap ${
-              filter === "custom"
-                ? "bg-soap-wood text-white shadow-sm"
-                : "bg-white border border-stone-200 text-soap-accent hover:border-soap-wood"
-            }`}
-          >
-            <Calendar size={14} /> 自訂日期
-          </button>
+      {/* Stays in view when undoing a row far down the list fails. */}
+      {error && (
+        <div className="sticky top-0 z-10">
+          <ErrorBox error={error} />
         </div>
-
-        {/* Date Range Inputs (Collapsible) */}
-        {showDatePicker && (
-          <div className="flex items-center gap-3 p-4 bg-stone-50 border border-stone-200 rounded-xl">
-            <label className="text-sm font-bold text-soap-stone whitespace-nowrap">
-              日期範圍：
-            </label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                setFilter("custom");
-              }}
-              className="px-3 py-2 border border-stone-200 rounded-lg text-sm focus:ring-soap-wood focus:border-soap-wood"
-              placeholder="開始日期"
-            />
-            <span className="text-stone-400">至</span>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setEndDate(e.target.value);
-                setFilter("custom");
-              }}
-              className="px-3 py-2 border border-stone-200 rounded-lg text-sm focus:ring-soap-wood focus:border-soap-wood"
-              placeholder="結束日期"
-            />
-            <button
-              onClick={() => {
-                setStartDate("");
-                setEndDate("");
-                setFilter("all");
-                setShowDatePicker(false);
-              }}
-              className="px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-            >
-              清除
-            </button>
-          </div>
-        )}
-
-        {/* 異動列表 */}
-        <div className="bg-white rounded-xl shadow-sm border border-stone-200 overflow-hidden">
+      )}
+      {shown && (
+        <Card>
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200 text-xs uppercase tracking-wider font-bold text-stone-500">
@@ -214,36 +170,15 @@ export default function StockMovements() {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 font-medium">
-              {filteredMovements.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="px-6 py-12 text-center text-stone-400"
-                  >
-                    尚無異動紀錄
-                  </td>
-                </tr>
-              ) : (
-                filteredMovements.map((m) => (
-                  <MovementRow m={m} key={m.id} onUndo={undo} />
-                ))
-              )}
+              {shown.map((m) => (
+                <MovementRow m={m} key={m.id} onUndo={undo} />
+              ))}
             </tbody>
           </table>
-        </div>
-      </div>
-    );
-  }
-
-  // --- 新增異動表單 ---
-  return (
-    <MovementEntryForm
-      onCancel={() => setViewMode("list")}
-      onFinish={() => {
-        setViewMode("list");
-        loadData();
-      }}
-    />
+          {shown.length === 0 && <Empty>尚無異動紀錄</Empty>}
+        </Card>
+      )}
+    </div>
   );
 }
 

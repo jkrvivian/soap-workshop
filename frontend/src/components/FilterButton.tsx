@@ -1,12 +1,19 @@
+import { ReactNode } from "react";
 import { Filter } from "lucide-react";
 
 interface FilterButtonProps {
   label: string;
+  icon?: ReactNode;
   isActive: boolean;
   onClick: () => void;
 }
 
-export function FilterButton({ label, isActive, onClick }: FilterButtonProps) {
+export function FilterButton({
+  label,
+  icon,
+  isActive,
+  onClick,
+}: FilterButtonProps) {
   return (
     <button
       onClick={onClick}
@@ -16,7 +23,7 @@ export function FilterButton({ label, isActive, onClick }: FilterButtonProps) {
           : "bg-white border border-stone-200 text-soap-accent hover:border-soap-wood"
       }`}
     >
-      {label === "全部" && <Filter size={14} />}
+      {label === "全部" ? <Filter size={14} /> : icon}
       {label}
     </button>
   );

@@ -14,8 +14,8 @@ import {
 import { Movement, Supplier } from "../types/type";
 import { formatMoney, formatQty, toDay } from "../utils/format";
 import { matchesText } from "../utils/search";
+import { useEditing } from "../utils/useEditing";
 import { useSave } from "../utils/useSave";
-import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 
 export default function Suppliers() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -24,17 +24,18 @@ export default function Suppliers() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [editing, setEditing] = useState<Supplier | "new" | null>(null);
-  const [isDirty, setIsDirty] = useState(false);
+  const { editing, open, close, leave, markDirty } = useEditing<
+    Supplier | "new"
+  >("new");
 
   const load = useCallback(async () => {
     try {
-      const [s, m] = await Promise.all([
+      const [s, p] = await Promise.all([
         api.listSuppliers(),
-        api.listMovements(),
+        api.listPurchases(),
       ]);
       setSuppliers(s);
-      setPurchases(m.filter((x) => x.supplier_id !== null && !x.is_undone));
+      setPurchases(p);
       setError(null);
     } catch (e) {
       setError(`無法讀取供應商: ${e}`);
@@ -46,28 +47,17 @@ export default function Suppliers() {
     load();
   }, [load]);
 
-  const open = (supplier: Supplier | "new") => {
-    setIsDirty(false);
-    setEditing(supplier);
-  };
-  const leave = async () => {
-    if (editing && (await confirmDiscard(isDirty))) setEditing(null);
-  };
-  useShortcuts(() => {
-    if (!editing) open("new");
-  }, leave);
-
   if (editing) {
     return (
       <FormPage
         title={editing === "new" ? "新增供應商" : `編輯：${editing.name}`}
         onBack={leave}
       >
-        <div onChange={() => setIsDirty(true)}>
+        <div onChange={markDirty}>
           <SupplierForm
             supplier={editing === "new" ? null : editing}
             onFinish={() => {
-              setEditing(null);
+              close();
               load();
             }}
           />
