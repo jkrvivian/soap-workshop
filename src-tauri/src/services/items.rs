@@ -9,8 +9,11 @@ use crate::models::product::{CreateProductRequest, Product, UpdateProductRequest
 use crate::services::db_error::db_error;
 use crate::services::stock::apply_movement;
 
-/// Base units. Larger ones, such as kg, only exist on screen.
-const MATERIAL_UNITS: [&str; 5] = ["g", "mL", "個", "張", "捲"];
+/// Other names for weight and volume. Amounts in these could not be compared
+/// with ones in g or mL. Larger units, such as kg, only exist on screen.
+const OTHER_MEASURES: [&str; 12] = [
+    "g", "kg", "公克", "克", "公斤", "斤", "台斤", "ml", "l", "cc", "毫升", "公升",
+];
 
 /// The one definition of "out of stock" and "low stock", for both item types.
 macro_rules! select_items {
@@ -48,6 +51,15 @@ pub fn check_name(name: &str) -> Result<&str, String> {
     match name.trim() {
         "" => Err("名稱不可空白".to_string()),
         name => Ok(name),
+    }
+}
+
+/// Any short name will do, since users can add their own units.
+fn check_unit(unit: &str) -> Result<&str, String> {
+    match unit.trim() {
+        "" => Err("單位不可空白".to_string()),
+        unit if unit.chars().count() > 10 => Err("單位最多 10 個字".to_string()),
+        unit => Ok(unit),
     }
 }
 
@@ -94,10 +106,11 @@ pub async fn create_material(
 ) -> Result<i64, String> {
     let name = check_name(&req.name)?;
     check_limit(req.low_stock_alert.unwrap_or(0.0) >= 0.0)?;
-    if !MATERIAL_UNITS.contains(&req.unit.as_str()) {
-        return Err("不支援的單位".to_string());
+    let unit = check_unit(&req.unit)?;
+    if !["g", "mL"].contains(&unit) && OTHER_MEASURES.contains(&unit.to_lowercase().as_str()) {
+        return Err("重量請選 g、容量請選 mL；記錄異動時可以用 kg 或 L 輸入".to_string());
     }
-    if req.category == "油品" && req.unit != "g" {
+    if req.category == "油品" && unit != "g" {
         return Err("油品以重量計算，單位必須是 g".to_string());
     }
 
@@ -108,7 +121,7 @@ pub async fn create_material(
     )
     .bind(name)
     .bind(&req.category)
-    .bind(&req.unit)
+    .bind(unit)
     .bind(req.low_stock_alert)
     .bind(&req.note)
     .bind(chrono::Utc::now().to_rfc3339())
@@ -127,6 +140,7 @@ pub async fn create_material(
 pub async fn create_product(pool: &SqlitePool, req: &CreateProductRequest) -> Result<i64, String> {
     let name = check_name(&req.name)?;
     check_limit(req.low_stock_alert.unwrap_or(0) >= 0)?;
+    let unit = check_unit(&req.unit)?;
     if req.price.is_some_and(|p| p < 0) {
         return Err("價格不可為負數".to_string());
     }
@@ -139,7 +153,7 @@ pub async fn create_product(pool: &SqlitePool, req: &CreateProductRequest) -> Re
     )
     .bind(name)
     .bind(&req.category)
-    .bind(&req.unit)
+    .bind(unit)
     .bind(req.low_stock_alert)
     .bind(req.price)
     .bind(&req.note)
@@ -354,6 +368,33 @@ mod tests {
         assert!(update_material(&pool, 999, &update).await.is_err());
         req.name = "  ".into();
         assert!(create_material(&pool, &req).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn users_can_add_units() {
+        let (_dir, pool) = test_pool().await;
+        let add = async |category: &str, unit: &str| {
+            let req = CreateMaterialRequest {
+                name: "原料".into(),
+                category: category.into(),
+                unit: unit.into(),
+                current_stock: 0.0,
+                low_stock_alert: None,
+                note: None,
+            };
+            create_material(&pool, &req).await
+        };
+        add("包裝材料", " 條 ").await.unwrap();
+        add("添加物", "mL").await.unwrap();
+        let mut units: Vec<_> = list_materials(&pool).await.unwrap();
+        units.sort_by_key(|m| m.id);
+        assert_eq!(units[0].unit, "條");
+        assert_eq!(units.len(), 2);
+
+        for bad in [" ", "kg", "KG", "ml", "G", "公斤", "一二三四五六七八九十多"] {
+            assert!(add("添加物", bad).await.is_err(), "{bad}");
+        }
+        assert!(add("油品", "桶").await.is_err());
     }
 
     #[tokio::test]

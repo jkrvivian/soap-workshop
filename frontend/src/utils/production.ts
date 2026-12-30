@@ -1,3 +1,5 @@
+import { isMeasured } from "../types/type.ts";
+
 export interface Need {
   material_id: number;
   material_name: string;
@@ -47,13 +49,11 @@ export function possibleBatches(needs: Need[]): number {
   );
 }
 
-const COUNTED = ["個", "張", "捲"];
-
 /** Scales an amount. Counted things such as wrappers round up. */
 export const scale = (quantity: number, factor: number, unit: string) =>
-  COUNTED.includes(unit)
-    ? Math.ceil(round(quantity * factor))
-    : round(quantity * factor);
+  isMeasured(unit)
+    ? round(quantity * factor)
+    : Math.ceil(round(quantity * factor));
 
 /** Known material cost, and whether every material had one. */
 export function batchCost(

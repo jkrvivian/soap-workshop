@@ -101,10 +101,11 @@ export const MATERIAL_UNIT_LIST = ["g", "mL", "個", "張", "捲"] as const;
 export const PRODUCT_UNIT_LIST = ["個", "盒", "組", "瓶"] as const;
 
 const MEASURED_UNITS = ["g", "mL"];
+/** Weighed or poured. Every other unit, also one the user added, is counted. */
+export const isMeasured = (unit: string) => MEASURED_UNITS.includes(unit);
 
 /** Measured units allow decimals; counted units are whole numbers. */
-export const quantityStep = (unit: string) =>
-  MEASURED_UNITS.includes(unit) ? "any" : "1";
+export const quantityStep = (unit: string) => (isMeasured(unit) ? "any" : "1");
 
 export interface BackupStatus {
   last_backup: string | null;

@@ -11,6 +11,7 @@ import {
   primaryButton,
   secondaryButton,
 } from "./ui";
+import { UnitField } from "./UnitField";
 
 export type AddedProduct = { id: number; name: string };
 
@@ -76,18 +77,11 @@ export function ProductForm({
             ))}
           </select>
         </Field>
-        <Field label="單位">
-          <select
-            name="unit"
-            defaultValue={item?.unit ?? "個"}
-            disabled={item !== null}
-            className={`${inputClass} disabled:opacity-50`}
-          >
-            {PRODUCT_UNIT_LIST.map((u) => (
-              <option key={u}>{u}</option>
-            ))}
-          </select>
-        </Field>
+        <UnitField
+          units={PRODUCT_UNIT_LIST}
+          current={item?.unit}
+          loadItems={api.listProducts}
+        />
         <Field label="當前庫存" hint={item && "通過異動功能更新"}>
           <input
             name="current_stock"

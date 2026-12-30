@@ -32,6 +32,7 @@ test("scales weights exactly and counted things upwards", () => {
   assert.equal(scale(100, 0.255, "g"), 25.5);
   assert.equal(scale(10, 1.05, "張"), 11);
   assert.equal(scale(10, 0.7, "張"), 7);
+  assert.equal(scale(10, 1.05, "條"), 11); // a unit the user added
 });
 
 test("counts calendar days", () => {

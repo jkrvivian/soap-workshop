@@ -11,6 +11,7 @@ import {
   primaryButton,
   secondaryButton,
 } from "./ui";
+import { UnitField } from "./UnitField";
 
 /** Edits `item`, or adds a material if it is null. `onFinish` gets the ID of one just added. */
 export function MaterialForm({
@@ -70,18 +71,11 @@ export function MaterialForm({
             ))}
           </select>
         </Field>
-        <Field label="單位">
-          <select
-            name="unit"
-            defaultValue={item?.unit ?? "g"}
-            disabled={item !== null}
-            className={`${inputClass} disabled:opacity-50`}
-          >
-            {MATERIAL_UNIT_LIST.map((u) => (
-              <option key={u}>{u}</option>
-            ))}
-          </select>
-        </Field>
+        <UnitField
+          units={MATERIAL_UNIT_LIST}
+          current={item?.unit}
+          loadItems={api.listMaterials}
+        />
         <Field label="安全庫存警示量" className="col-span-2">
           <input
             name="low_stock_alert"
