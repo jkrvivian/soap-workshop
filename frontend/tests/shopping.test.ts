@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Batch, Material } from "../src/types/type.tsx";
+import type { Batch, Material } from "../src/types/type.ts";
 import { shoppingList } from "../src/utils/shopping.ts";
 
 const material = (id: number, stock: number, limit: number | null) =>

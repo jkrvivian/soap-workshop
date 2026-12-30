@@ -1,4 +1,4 @@
-import type { Batch, Material } from "../types/type.tsx";
+import type { Batch, Material } from "../types/type.ts";
 
 export interface ShoppingItem {
   material: Material;

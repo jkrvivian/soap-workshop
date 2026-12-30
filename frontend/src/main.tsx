@@ -1,22 +1,22 @@
-import './style.css';
+import "./style.css";
 
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import Layout from './src/components/Layout.tsx';
-import Materials from './src/pages/Materials.tsx';
-import Products from './src/pages/Products.tsx';
-import StockMovements from './src/pages/StockMovements.tsx';
-import Settings from './src/pages/Settings.tsx';
-import Recipes from './src/pages/Recipes.tsx';
-import Batches from './src/pages/Batches.tsx';
-import Orders from './src/pages/Orders.tsx';
-import Customers from './src/pages/Customers.tsx';
-import Suppliers from './src/pages/Suppliers.tsx';
-import Shopping from './src/pages/Shopping.tsx';
-import Reports from './src/pages/Reports.tsx';
-import Labels from './src/pages/Labels.tsx';
-import Dashboard from './src/pages/Dashboard.tsx';
+import React from "react";
+import ReactDOM from "react-dom/client";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import Layout from "./components/Layout";
+import Materials from "./pages/Materials";
+import Products from "./pages/Products";
+import StockMovements from "./pages/StockMovements";
+import Settings from "./pages/Settings";
+import Recipes from "./pages/Recipes";
+import Batches from "./pages/Batches";
+import Orders from "./pages/Orders";
+import Customers from "./pages/Customers";
+import Suppliers from "./pages/Suppliers";
+import Shopping from "./pages/Shopping";
+import Reports from "./pages/Reports";
+import Labels from "./pages/Labels";
+import Dashboard from "./pages/Dashboard";
 
 function App() {
   return (
@@ -43,8 +43,8 @@ function App() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(
+ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />
-  </React.StrictMode>
+  </React.StrictMode>,
 );
