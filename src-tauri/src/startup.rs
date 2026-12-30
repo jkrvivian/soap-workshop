@@ -23,6 +23,27 @@ impl From<String> for OpenError {
     }
 }
 
+/// Restarts the app after its database was replaced. Under `tauri dev` it only
+/// closes: that command stops the page server when the app ends, so a new
+/// window would stay blank.
+pub fn restart(app: &tauri::AppHandle) {
+    if tauri::is_dev() {
+        log::info!("Closing: run `npm run dev` again");
+        app.exit(0);
+    } else {
+        app.restart();
+    }
+}
+
+/// What `restart` will do, for the message shown before it.
+pub fn restart_notice() -> &'static str {
+    if tauri::is_dev() {
+        "按下 OK 後程式會關閉，請再執行一次 npm run dev。"
+    } else {
+        "按下 OK 後程式將重新啟動。"
+    }
+}
+
 pub fn backup_folder(live: &Path) -> PathBuf {
     live.with_file_name("backups")
 }

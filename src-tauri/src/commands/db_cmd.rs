@@ -8,7 +8,7 @@ use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDial
 use crate::db::connection;
 use crate::services::backup;
 use crate::services::excel::{self, local_time};
-use crate::startup::backup_folder;
+use crate::startup::{backup_folder, restart, restart_notice};
 
 /// Returns `None` if the user cancels.
 #[tauri::command]
@@ -146,11 +146,12 @@ async fn replace_and_restart(
         ),
     };
     app.dialog()
-        .message(format!("{message}\n\n按下 OK 後程式將重新啟動。"))
+        .message(format!("{message}\n\n{}", restart_notice()))
         .title(title)
         .blocking_show();
 
-    app.restart();
+    restart(app);
+    Ok(())
 }
 
 #[tauri::command]

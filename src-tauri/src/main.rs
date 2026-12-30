@@ -201,7 +201,8 @@ fn offer_recovery(app: &tauri::AppHandle, live: &Path, error: &OpenError) {
         match result {
             Ok(()) => {
                 log::info!("Recovery finished, restarting");
-                app.restart();
+                startup::restart(app);
+                return;
             }
             Err(e) => {
                 log::error!("Recovery failed: {e}");
