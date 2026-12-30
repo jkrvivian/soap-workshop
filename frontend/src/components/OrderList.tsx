@@ -43,7 +43,7 @@ export function OrderList({
   const [error, setError] = useState<string | null>(null);
   const [action, setAction] = useState<{
     id: number;
-    kind: "deliver" | "pay";
+    kind: "deliver" | "pay" | "refund";
   } | null>(null);
 
   const run = async (question: string, command: () => Promise<unknown>) => {
@@ -56,6 +56,21 @@ export function OrderList({
       setError(`操作失敗: ${e}`);
     }
   };
+  const cancel = (o: Order) =>
+    run(
+      [
+        "確定要取消這筆訂單嗎？",
+        o.status === "delivered" && "已交貨的產品會加回庫存。",
+        o.paid > 0 &&
+          `已收的 ${formatMoney(o.paid)} 需要退款，接著請記錄退款。`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      async () => {
+        await api.cancelOrder(o.id);
+        if (o.paid > 0) setAction({ id: o.id, kind: "refund" });
+      },
+    );
   const finish = () => {
     setAction(null);
     onChange();
@@ -134,7 +149,9 @@ export function OrderList({
                 </ul>
               )}
 
-              {action?.id === o.id ? (
+              {/* The refund form waits until the cancelled order is loaded. */}
+              {action?.id === o.id &&
+              (action.kind !== "refund" || o.balance < 0) ? (
                 action.kind === "deliver" ? (
                   <DeliverForm
                     order={o}
@@ -177,16 +194,9 @@ export function OrderList({
                   {o.status !== "cancelled" && (
                     <button
                       className={secondaryButton}
-                      onClick={() =>
-                        run(
-                          o.status === "delivered"
-                            ? "確定要取消這筆訂單嗎？已交貨的產品會加回庫存。"
-                            : "確定要取消這筆訂單嗎？",
-                          () => api.cancelOrder(o.id),
-                        )
-                      }
+                      onClick={() => cancel(o)}
                     >
-                      取消訂單
+                      {o.paid > 0 ? "取消並退款" : "取消訂單"}
                     </button>
                   )}
                 </div>
