@@ -95,6 +95,10 @@ export const api = {
   addPayment: (req: NewPayment) => invoke("add_payment", { req }),
   voidPayment: (id: number) => invoke("void_payment", { id }),
 
+  /** Developer mode: replaces all data and restarts the app. */
+  resetDatabase: (withTestData: boolean) =>
+    invoke("reset_database", { withTestData }),
+
   getBackupStatus: () => invoke<BackupStatus>("get_backup_status"),
   exportDatabase: () => invoke("export_database"),
   exportDatabaseExcel: () => invoke("export_database_excel"),

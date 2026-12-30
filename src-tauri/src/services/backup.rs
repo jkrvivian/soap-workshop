@@ -6,6 +6,7 @@ use chrono::{Local, NaiveDate};
 use sqlx::SqlitePool;
 
 use crate::db::{connection, migrate};
+use crate::services::test_data;
 
 #[derive(Debug, PartialEq)]
 pub struct BackupInfo {
@@ -52,6 +53,27 @@ pub async fn stage_restore(source: &Path, staged: &Path) -> Result<BackupInfo, S
     std::fs::copy(source, staged).map_err(|e| format!("無法讀取備份檔：{e}"))?;
 
     let result = check_staged(staged).await;
+    if result.is_err() {
+        let _ = discard_staged(staged);
+    }
+    result
+}
+
+/// Makes a new database at `staged`: empty, or with test data that ends today.
+pub async fn stage_new(staged: &Path, test_data_for: Option<NaiveDate>) -> Result<(), String> {
+    discard_staged(staged)?;
+    let pool = connection::create(staged)
+        .await
+        .map_err(|e| e.to_string())?;
+    let result = async {
+        migrate::migrate(&pool).await?;
+        match test_data_for {
+            Some(today) => test_data::fill(&pool, today).await,
+            None => Ok(()),
+        }
+    }
+    .await;
+    pool.close().await;
     if result.is_err() {
         let _ = discard_staged(staged);
     }
@@ -270,6 +292,31 @@ mod tests {
         let previous = connection::open(&safety).await.unwrap();
         assert_eq!(items::list_products(&previous).await.unwrap().len(), 2);
         previous.close().await;
+    }
+
+    #[tokio::test]
+    async fn new_data_replaces_the_old_and_keeps_a_copy() {
+        for (test_data_for, products) in [(None, 0), (NaiveDate::from_ymd_opt(2026, 6, 1), 5)] {
+            let (dir, pool) = test_pool().await;
+            add_product(&pool, "真的產品").await;
+            let live = dir.path().join("test.db");
+            let staged = dir.path().join("staged.db");
+            let safety = dir.path().join("safety.db");
+            std::fs::write(&staged, "left over").unwrap();
+
+            stage_new(&staged, test_data_for).await.unwrap();
+            swap_in(&pool, &staged, &live, &safety).await.unwrap();
+
+            let new = connection::open(&live).await.unwrap();
+            assert_eq!(items::list_products(&new).await.unwrap().len(), products);
+            new.close().await;
+            let old = connection::open(&safety).await.unwrap();
+            assert_eq!(
+                items::list_products(&old).await.unwrap()[0].name,
+                "真的產品"
+            );
+            old.close().await;
+        }
     }
 
     #[tokio::test]

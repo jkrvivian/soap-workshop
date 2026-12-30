@@ -1,9 +1,13 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import {
   AlertTriangle,
+  Bug,
   Database,
   Download,
+  Eraser,
   FileText,
+  FlaskConical,
   FolderOpen,
   History,
   Trash2,
@@ -14,10 +18,20 @@ import { Card, ErrorBox, PageHeader, secondaryButton } from "../components/ui";
 import { BackupStatus, DeletedItem } from "../types/type";
 import { formatAmount } from "../utils/units";
 
+const DEVELOPER_MODE = "developer-mode";
+const CLICKS_TO_UNLOCK = 7;
+
 export default function Settings() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [deleted, setDeleted] = useState<DeletedItem[]>([]);
+
+  const [version, setVersion] = useState("");
+  const [clicks, setClicks] = useState(0);
+  // Kept outside the database, so it stays on when the data is replaced.
+  const [isDeveloper, setIsDeveloper] = useState(
+    () => localStorage.getItem(DEVELOPER_MODE) === "on",
+  );
 
   const load = useCallback(async () => {
     try {
@@ -25,6 +39,7 @@ export default function Settings() {
       await Promise.all([
         api.getBackupStatus().then(setStatus),
         api.listDeletedItems().then(setDeleted),
+        getVersion().then(setVersion),
       ]);
     } catch (e) {
       setError(`無法讀取設定: ${e}`);
@@ -33,6 +48,18 @@ export default function Settings() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const switchDeveloperMode = (on: boolean) => {
+    if (on) localStorage.setItem(DEVELOPER_MODE, "on");
+    else localStorage.removeItem(DEVELOPER_MODE);
+    setIsDeveloper(on);
+    setClicks(0);
+  };
+
+  const countClick = () => {
+    if (clicks + 1 < CLICKS_TO_UNLOCK) setClicks(clicks + 1);
+    else switchDeveloperMode(true);
+  };
 
   const run = async (action: () => Promise<unknown>, failure: string) => {
     setError(null);
@@ -156,6 +183,48 @@ export default function Settings() {
             ))}
           </ul>
         </Card>
+      )}
+
+      {isDeveloper && (
+        <Card title={<Heading icon={<Bug size={18} />}>開發者模式</Heading>}>
+          <div className="p-8 space-y-6">
+            <p className="text-sm text-soap-wood">
+              供測試與除錯使用，會取代目前的所有資料。執行前會自動備份到備份資料夾，之後可用「匯入資料」還原。
+            </p>
+            <div className="grid grid-cols-2 gap-4">
+              <DataButton
+                icon={<Eraser size={24} />}
+                label="清空資料庫"
+                hint="從沒有任何資料開始"
+                onClick={() => run(() => api.resetDatabase(false), "清空失敗")}
+              />
+              <DataButton
+                icon={<FlaskConical size={24} />}
+                label="建立測試資料"
+                hint="換成涵蓋各頁面的範例紀錄"
+                onClick={() => run(() => api.resetDatabase(true), "建立失敗")}
+              />
+            </div>
+            <button
+              onClick={() => switchDeveloperMode(false)}
+              className={secondaryButton}
+            >
+              關閉開發者模式
+            </button>
+          </div>
+        </Card>
+      )}
+
+      {version && (
+        <p className="text-center text-sm text-soap-accent">
+          <button
+            onClick={countClick}
+            disabled={isDeveloper}
+            className="cursor-default select-none"
+          >
+            版本 {version}
+          </button>
+        </p>
       )}
     </div>
   );

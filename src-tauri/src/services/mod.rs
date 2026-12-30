@@ -11,3 +11,4 @@ pub mod reports;
 pub mod settings;
 pub mod stock;
 pub mod suppliers;
+pub mod test_data;

@@ -47,14 +47,22 @@ fn main() {
                 live.display()
             );
 
+            #[cfg(debug_assertions)]
+            let is_new = !live.exists();
             let opened = tauri::async_runtime::block_on(startup::open_database(
                 &live,
                 Local::now().date_naive(),
             ));
             match opened {
                 Ok((pool, warning)) => {
+                    // Not when it is empty: it may have been cleared on purpose.
                     #[cfg(debug_assertions)]
-                    tauri::async_runtime::block_on(db::migrate::seed_sample_data(&pool))?;
+                    if is_new {
+                        tauri::async_runtime::block_on(services::test_data::fill(
+                            &pool,
+                            Local::now().date_naive(),
+                        ))?;
+                    }
                     app.manage(pool);
                     app.manage(BackupWarning(Mutex::new(warning)));
                 }
@@ -79,6 +87,7 @@ fn main() {
             commands::db_cmd::export_database,
             commands::db_cmd::export_database_excel,
             commands::db_cmd::import_database,
+            commands::db_cmd::reset_database,
             commands::material_cmd::list_materials,
             commands::material_cmd::add_material,
             commands::material_cmd::update_material,

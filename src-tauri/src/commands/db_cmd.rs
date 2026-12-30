@@ -1,7 +1,9 @@
+use std::path::Path;
+
 use chrono::Local;
 use sqlx::SqlitePool;
 use tauri::State;
-use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons};
+use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind};
 
 use crate::db::connection;
 use crate::services::backup;
@@ -80,19 +82,68 @@ pub async fn import_database(
         return backup::discard_staged(&staged);
     }
 
-    let backups = backup_folder(&live);
+    replace_and_restart(&app, &pool, &staged, &live, "匯入").await
+}
+
+/// For the developer mode: replaces all data with an empty database, or with
+/// test data. Keeps a copy first, like an import.
+#[tauri::command]
+pub async fn reset_database(
+    app: tauri::AppHandle,
+    pool: State<'_, SqlitePool>,
+    with_test_data: bool,
+) -> Result<(), String> {
+    let (action, result) = if with_test_data {
+        ("建立測試資料", "換成測試資料")
+    } else {
+        ("清空資料庫", "清空")
+    };
+    let confirmed = app
+        .dialog()
+        .message(format!(
+            "目前的所有資料都會{result}（會先自動備份），程式將重新啟動。\n\
+             第二備份資料夾的設定也會清除，需要時請重新選擇。\n\n確定要{action}嗎？"
+        ))
+        .title(format!("確認{action}"))
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show();
+    if !confirmed {
+        return Ok(());
+    }
+
+    let live = connection::database_path(&app).map_err(|e| e.to_string())?;
+    let staged = live.with_file_name("soap.db.restore");
+    let today = Local::now().date_naive();
+    backup::stage_new(&staged, with_test_data.then_some(today)).await?;
+    replace_and_restart(&app, &pool, &staged, &live, action).await
+}
+
+/// Keeps a copy of the current data, puts the staged file in its place and
+/// restarts.
+async fn replace_and_restart(
+    app: &tauri::AppHandle,
+    pool: &SqlitePool,
+    staged: &Path,
+    live: &Path,
+    action: &str,
+) -> Result<(), String> {
+    let backups = backup_folder(live);
     std::fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
     let safety_copy = backups.join(format!(
         "before-restore_{}.db",
         Local::now().format("%Y%m%d_%H%M%S")
     ));
 
-    let (title, message) = match backup::swap_in(&pool, &staged, &live, &safety_copy).await {
+    let (title, message) = match backup::swap_in(pool, staged, live, &safety_copy).await {
         Ok(()) => (
-            "匯入成功",
-            format!("匯入前的資料已備份至：\n{}", safety_copy.display()),
+            format!("{action}成功"),
+            format!("先前的資料已備份至：\n{}", safety_copy.display()),
         ),
-        Err(e) => ("匯入失敗", format!("{e}\n目前的資料沒有變更。")),
+        Err(e) => (
+            format!("{action}失敗"),
+            format!("{e}\n目前的資料沒有變更。"),
+        ),
     };
     app.dialog()
         .message(format!("{message}\n\n按下 OK 後程式將重新啟動。"))

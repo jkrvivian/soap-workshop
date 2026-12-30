@@ -19,8 +19,12 @@ You need Node.js 22.18 or later, Rust 1.97 or later, and the
 
 ```bash
 npm run setup   # install dependencies
-npm run dev     # run the app with sample data
+npm run dev     # run the app, with test data the first time
 ```
+
+Developer mode, also in the installed app: click the version at the bottom of
+系統設定 seven times. It can clear the database or replace it with test data. The
+current data is backed up first.
 
 Checks, also run on Windows and Linux for every push:
 

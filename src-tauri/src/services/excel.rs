@@ -409,7 +409,10 @@ mod tests {
     #[tokio::test]
     async fn exports_real_records() {
         let (_dir, pool) = test_pool().await;
-        crate::db::migrate::seed_sample_data(&pool).await.unwrap();
+        let today = Local::now().date_naive();
+        crate::services::test_data::fill(&pool, today)
+            .await
+            .unwrap();
         let file = export(&pool).await.unwrap().save_to_buffer().unwrap();
         assert!(file.starts_with(b"PK"));
     }
