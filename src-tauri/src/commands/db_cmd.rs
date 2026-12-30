@@ -102,7 +102,7 @@ pub async fn reset_database(
         .dialog()
         .message(format!(
             "目前的所有資料都會{result}（會先自動備份），程式將重新啟動。\n\
-             第二備份資料夾的設定也會清除，需要時請重新選擇。\n\n確定要{action}嗎？"
+             第二備份資料夾和工作室圖示的設定也會清除。\n\n確定要{action}嗎？"
         ))
         .title(format!("確認{action}"))
         .kind(MessageDialogKind::Warning)

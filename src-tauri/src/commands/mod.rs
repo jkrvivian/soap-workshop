@@ -1,6 +1,7 @@
 pub mod backup_cmd;
 pub mod batch_cmd;
 pub mod db_cmd;
+pub mod logo_cmd;
 pub mod material_cmd;
 pub mod movement_cmd;
 pub mod order_cmd;

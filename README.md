@@ -65,6 +65,8 @@ Smart App Control may block it completely; check this on the studio PC.
 - [ ] Print a sheet of labels and the shopping list
 - [ ] Export to Excel and open the file
 - [ ] Settings: choose a second backup folder and find the copy in it
+- [ ] Settings: choose a picture and see it in the sidebar, on the window and on
+      the taskbar, also after a restart
 - [ ] Back up, change something, restore, and see the change undone
 - [ ] Install over the previous version and find the data intact
 - [ ] Readable at 125% and 150% display scaling

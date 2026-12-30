@@ -88,6 +88,8 @@ fn main() {
             commands::db_cmd::export_database_excel,
             commands::db_cmd::import_database,
             commands::db_cmd::reset_database,
+            commands::logo_cmd::get_logo,
+            commands::logo_cmd::set_logo,
             commands::material_cmd::list_materials,
             commands::material_cmd::add_material,
             commands::material_cmd::update_material,

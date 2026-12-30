@@ -10,12 +10,15 @@ import {
   FlaskConical,
   FolderOpen,
   History,
+  ImageIcon,
   Trash2,
   Upload,
 } from "lucide-react";
 import { api } from "../api";
+import { Logo, useLogo } from "../components/Layout";
 import { Card, ErrorBox, PageHeader, secondaryButton } from "../components/ui";
 import { BackupStatus, DeletedItem } from "../types/type";
+import { readLogo } from "../utils/logo";
 import { formatAmount } from "../utils/units";
 
 const DEVELOPER_MODE = "developer-mode";
@@ -26,6 +29,7 @@ export default function Settings() {
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [deleted, setDeleted] = useState<DeletedItem[]>([]);
 
+  const { logo, changeLogo } = useLogo();
   const [version, setVersion] = useState("");
   const [clicks, setClicks] = useState(0);
   // Kept outside the database, so it stays on when the data is replaced.
@@ -67,13 +71,16 @@ export default function Settings() {
       await action();
       await load();
     } catch (e) {
-      setError(`${failure}: ${e}`);
+      setError(`${failure}: ${e instanceof Error ? e.message : e}`);
     }
   };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-12">
-      <PageHeader title="系統設定" subtitle="資料備份、還原與已刪除的項目" />
+      <PageHeader
+        title="系統設定"
+        subtitle="資料備份、還原、工作室圖示與已刪除的項目"
+      />
       <ErrorBox error={error} />
 
       <Card
@@ -150,6 +157,50 @@ export default function Settings() {
             >
               <FileText size={16} /> 開啟記錄檔資料夾
             </button>
+          </div>
+        </div>
+      </Card>
+
+      <Card
+        title={<Heading icon={<ImageIcon size={18} />}>工作室圖示</Heading>}
+      >
+        <div className="p-8 flex items-center gap-6">
+          <Logo src={logo} className="w-20 h-20" />
+          <div className="space-y-3">
+            <p className="text-sm text-soap-wood">
+              顯示在左上角，以及 Windows
+              的視窗和工作列。建議使用正方形圖片，其他比例會保留中間的部分。桌面捷徑的圖示不會改變。
+            </p>
+            <div className="flex gap-3">
+              <label
+                className={`${secondaryButton} cursor-pointer focus-within:ring-2`}
+              >
+                選擇圖片
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    // Lets the same file be chosen again.
+                    e.target.value = "";
+                    if (file)
+                      run(
+                        async () => changeLogo(await readLogo(file)),
+                        "無法更換圖示",
+                      );
+                  }}
+                />
+              </label>
+              {logo && (
+                <button
+                  onClick={() => run(() => changeLogo(null), "無法更換圖示")}
+                  className={secondaryButton}
+                >
+                  恢復預設
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </Card>

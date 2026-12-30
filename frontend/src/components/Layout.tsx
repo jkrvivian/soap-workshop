@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useOutletContext } from "react-router-dom";
 import {
   LayoutDashboard,
   BarChart3,
@@ -13,6 +14,8 @@ import {
   Truck,
   Users,
 } from "lucide-react";
+import { api } from "../api";
+import { showOnWindow } from "../utils/logo";
 
 const navGroups = [
   { items: [{ to: "/", label: "儀表板", Icon: LayoutDashboard }] },
@@ -47,13 +50,37 @@ const navGroups = [
   { items: [{ to: "/settings", label: "設定", Icon: Settings }] },
 ];
 
+interface LogoContext {
+  logo: string | null;
+  changeLogo: (logo: string | null) => Promise<void>;
+}
+
+/** The studio's picture, for pages inside the layout. */
+export const useLogo = () => useOutletContext<LogoContext>();
+
 export default function Layout() {
+  const [logo, setLogo] = useState<string | null>(null);
+  useEffect(() => {
+    api.getLogo().then(
+      (saved) => {
+        setLogo(saved);
+        if (saved) showOnWindow(saved);
+      },
+      (e) => console.error("Could not read the logo", e),
+    );
+  }, []);
+  const changeLogo = async (next: string | null) => {
+    await api.setLogo(next);
+    setLogo(next);
+    await showOnWindow(next);
+  };
+
   return (
     <div className="flex h-screen w-full bg-soap-beige text-soap-stone overflow-hidden print:block print:h-auto print:overflow-visible print:bg-white">
       {/* 左側功能列 */}
       <aside className="w-56 shrink-0 bg-white border-r border-stone-200 flex flex-col print:hidden">
         <div className="p-4 text-xl font-bold border-b border-stone-100 flex items-center gap-2">
-          <div className="w-8 h-8 bg-soap-wood rounded-full" />
+          <Logo src={logo} className="w-8 h-8" />
           工作室管理
         </div>
         <nav className="flex-1 px-4 py-2 flex flex-col overflow-y-auto">
@@ -87,8 +114,27 @@ export default function Layout() {
 
       {/* 主畫面 */}
       <main className="flex-1 overflow-auto p-8 print:overflow-visible print:p-0">
-        <Outlet />
+        <Outlet context={{ logo, changeLogo } satisfies LogoContext} />
       </main>
     </div>
+  );
+}
+
+/** A plain circle until the user chooses a picture. */
+export function Logo({
+  src,
+  className,
+}: {
+  src: string | null;
+  className: string;
+}) {
+  return src ? (
+    <img
+      src={src}
+      alt=""
+      className={`${className} shrink-0 rounded-full object-cover`}
+    />
+  ) : (
+    <div className={`${className} shrink-0 rounded-full bg-soap-wood`} />
   );
 }

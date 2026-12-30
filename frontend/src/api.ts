@@ -99,6 +99,10 @@ export const api = {
   resetDatabase: (withTestData: boolean) =>
     invoke("reset_database", { withTestData }),
 
+  /** A PNG data URL, or `null` for the default picture. */
+  getLogo: () => invoke<string | null>("get_logo"),
+  setLogo: (logo: string | null) => invoke<null>("set_logo", { logo }),
+
   getBackupStatus: () => invoke<BackupStatus>("get_backup_status"),
   exportDatabase: () => invoke("export_database"),
   exportDatabaseExcel: () => invoke("export_database_excel"),

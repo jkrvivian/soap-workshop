@@ -7,7 +7,9 @@
   ],
   "permissions": [
     "core:default",
+    "core:app:allow-default-window-icon",
     "core:webview:allow-print",
+    "core:window:allow-set-icon",
     "dialog:allow-message",
     "dialog:default"
   ]
