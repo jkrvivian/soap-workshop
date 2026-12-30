@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { FilterButton } from "../components/FilterButton";
 import { OrderForm } from "../components/OrderForm";
@@ -21,6 +21,7 @@ export default function Orders() {
     create?: boolean;
     filter?: string;
   } | null;
+  const navigate = useNavigate();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +44,10 @@ export default function Orders() {
   useEffect(() => {
     load();
   }, [load]);
+  // Forget the request, or going back in the history would open the form again.
+  useEffect(() => {
+    if (request?.create) navigate(".", { replace: true });
+  }, [request, navigate]);
 
   if (editing) {
     return (

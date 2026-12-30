@@ -31,6 +31,7 @@ export default function Batches() {
     create?: boolean;
     recipeId?: number;
   } | null;
+  const navigate = useNavigate();
   const [batches, setBatches] = useState<Batch[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +61,10 @@ export default function Batches() {
   useEffect(() => {
     load();
   }, [load]);
+  // Forget the request, or going back in the history would open the form again.
+  useEffect(() => {
+    if (request) navigate(".", { replace: true });
+  }, [request, navigate]);
 
   const finish = () => {
     close();
