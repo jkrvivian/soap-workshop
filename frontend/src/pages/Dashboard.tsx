@@ -27,6 +27,7 @@ import {
 import { Batch, Lot, Order, Movement, Material, Product } from "../types/type";
 import { daysBetween, formatMoney, formatQty, today } from "../utils/format";
 import MovementRow from "../components/MovementRow";
+import { formatAmount } from "../utils/units";
 
 export default function Dashboard() {
   const [loading, setLoading] = useState(true);
@@ -213,7 +214,7 @@ export default function Dashboard() {
               <span className="font-bold flex-1">{l.material_name}</span>
               <ExpiryLabel expiresOn={l.expires_on} />
               <span className="w-28 text-right">
-                {formatQty(l.qty_remaining, l.unit)}
+                {formatAmount(l.qty_remaining, l)}
               </span>
             </li>
           ))}
@@ -346,11 +347,11 @@ function LowStockRow({ m }: { m: Material | Product }) {
       </span>
       {m.low_stock_alert ? (
         <span className="font-mono font-bold">
-          應備有 {formatQty(m.low_stock_alert, m.unit)}
+          應備有 {formatAmount(m.low_stock_alert, m)}
         </span>
       ) : null}
       <span className="font-mono font-bold text-red-600">
-        僅剩 {formatQty(m.current_stock, m.unit)}
+        僅剩 {formatAmount(m.current_stock, m)}
       </span>
     </li>
   );

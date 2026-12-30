@@ -8,8 +8,9 @@ import {
   PageHeader,
   secondaryButton,
 } from "../components/ui";
-import { formatMoney, formatQty, today } from "../utils/format";
+import { formatMoney, today } from "../utils/format";
 import { ShoppingItem, shoppingList } from "../utils/shopping";
+import { formatAmount } from "../utils/units";
 
 export default function Shopping() {
   const [items, setItems] = useState<ShoppingItem[] | null>(null);
@@ -64,24 +65,24 @@ export default function Shopping() {
                       {i.material.name}
                       {i.expired > 0 && (
                         <div className="text-sm font-normal text-red-600">
-                          另有 {formatQty(i.expired, i.material.unit)} 已過期
+                          另有 {formatAmount(i.expired, i.material)} 已過期
                         </div>
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {formatQty(i.usable)}
+                      {formatAmount(i.usable, i.material)}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {formatQty(i.needed)}
+                      {formatAmount(i.needed, i.material)}
                     </td>
                     <td className="px-4 py-3 text-right">
                       {i.material.low_stock_alert
-                        ? formatQty(i.material.low_stock_alert)
+                        ? formatAmount(i.material.low_stock_alert, i.material)
                         : "--"}
                     </td>
                     <td className="px-4 py-3 text-right font-bold">
                       {i.toBuy > 0
-                        ? formatQty(i.toBuy, i.material.unit)
+                        ? formatAmount(i.toBuy, i.material)
                         : "自行決定"}
                     </td>
                     <td className="px-6 py-3 text-right">

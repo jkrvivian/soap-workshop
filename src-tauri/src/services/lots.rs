@@ -11,7 +11,7 @@ use crate::services::stock::{apply_movement, round};
 /// Lots with something left, the first to expire first.
 pub async fn list(pool: &SqlitePool) -> Result<Vec<Lot>, String> {
     sqlx::query_as(
-        "SELECT l.*, m.name AS material_name, m.unit, s.name AS supplier_name, il.total_cost
+        "SELECT l.*, m.name AS material_name, m.unit, m.display_unit, s.name AS supplier_name, il.total_cost
          FROM material_lots l
          JOIN materials m ON m.id = l.material_id
          JOIN inventory_logs il ON il.id = l.log_id

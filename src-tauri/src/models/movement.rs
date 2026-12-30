@@ -9,6 +9,7 @@ pub struct Movement {
     pub item_name: String,
     pub item_type: String,
     pub item_unit: String,
+    pub item_display_unit: Option<String>,
     pub change_amount: f64,
     pub old_stock: f64,
     pub new_stock: f64,

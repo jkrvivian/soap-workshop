@@ -12,10 +12,11 @@ import {
   secondaryButton,
 } from "../components/ui";
 import { Movement, Supplier } from "../types/type";
-import { formatMoney, formatQty, toDay } from "../utils/format";
+import { formatMoney, toDay } from "../utils/format";
 import { matchesText } from "../utils/search";
 import { useEditing } from "../utils/useEditing";
 import { useSave } from "../utils/useSave";
+import { formatAmount } from "../utils/units";
 
 export default function Suppliers() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -155,7 +156,10 @@ export default function Suppliers() {
                   {bought.map((p) => (
                     <p key={p.id}>
                       {toDay(new Date(p.created_at))} {p.item_name}{" "}
-                      {formatQty(p.change_amount, p.item_unit)}
+                      {formatAmount(p.change_amount, {
+                        unit: p.item_unit,
+                        display_unit: p.item_display_unit,
+                      })}
                       {p.total_cost !== null && ` ${formatMoney(p.total_cost)}`}
                     </p>
                   ))}

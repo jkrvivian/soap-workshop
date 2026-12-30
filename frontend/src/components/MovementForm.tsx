@@ -11,9 +11,10 @@ import {
   MOVEMENT_REASONS,
   quantityStep,
 } from "../types/type";
-import { formatQty, today } from "../utils/format";
+import { today } from "../utils/format";
 import { useSave } from "../utils/useSave";
 import { ErrorBox, Field, inputClass, primaryButton } from "./ui";
+import { formatAmount, largeUnit, shownUnit, toBase } from "../utils/units";
 
 const REASONS: Record<
   MovementActionType,
@@ -30,9 +31,6 @@ const REASONS: Record<
   adj: { material: ["correction"], product: ["correction"] },
 };
 
-/** Larger units for typing. Stock is always kept in the base unit. */
-const LARGE_UNITS: Record<string, string> = { g: "kg", mL: "L" };
-
 interface MovementFormProps {
   item: Material | Product;
   itemType: "material" | "product";
@@ -43,7 +41,9 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
   const [action, setAction] = useState<MovementActionType>("in");
   const [reason, setReason] = useState<MovementReason>(REASONS.in[itemType][0]);
   const [qtyText, setQtyText] = useState("");
-  const [useLargeUnit, setUseLargeUnit] = useState(false);
+  const [useLargeUnit, setUseLargeUnit] = useState(
+    shownUnit(item) !== item.unit,
+  );
   const [note, setNote] = useState("");
   const { saving, error, save } = useSave(onFinish);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -63,10 +63,11 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
     );
   }, [itemType]);
 
-  const largeUnit = LARGE_UNITS[item.unit];
-  // Rounded, because 1.005 * 1000 is 1004.9999999999999.
-  const qty =
-    Math.round(Number(qtyText) * (useLargeUnit ? 1000 : 1) * 1000) / 1000;
+  const large = largeUnit(item.unit);
+  const qty = toBase(Number(qtyText), {
+    unit: item.unit,
+    display_unit: useLargeUnit ? large : null,
+  });
   const after =
     action === "adj"
       ? qty
@@ -137,15 +138,15 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
             placeholder="0"
             autoFocus
           />
-          {largeUnit ? (
+          {large ? (
             <select
               aria-label="單位"
-              value={useLargeUnit ? largeUnit : item.unit}
-              onChange={(e) => setUseLargeUnit(e.target.value === largeUnit)}
+              value={useLargeUnit ? large : item.unit}
+              onChange={(e) => setUseLargeUnit(e.target.value === large)}
               className="px-3 py-2 border border-stone-200 rounded-lg bg-white"
             >
               <option>{item.unit}</option>
-              <option>{largeUnit}</option>
+              <option>{large}</option>
             </select>
           ) : (
             <span className="px-3 font-bold">{item.unit}</span>
@@ -155,8 +156,8 @@ export function MovementForm({ item, itemType, onFinish }: MovementFormProps) {
           className={`mt-2 text-sm ${exceedsStock ? "text-red-600 font-bold" : "text-soap-accent"}`}
         >
           {exceedsStock
-            ? `出庫數量超過現有庫存 ${formatQty(item.current_stock, item.unit)}`
-            : `${item.name} ${formatQty(item.current_stock, item.unit)} → ${formatQty(qtyText === "" ? item.current_stock : after, item.unit)}`}
+            ? `出庫數量超過現有庫存 ${formatAmount(item.current_stock, item)}`
+            : `${item.name} ${formatAmount(item.current_stock, item)} → ${formatAmount(qtyText === "" ? item.current_stock : after, item)}`}
         </p>
       </div>
 

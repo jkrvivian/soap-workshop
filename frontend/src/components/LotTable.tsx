@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Lot } from "../types/type";
-import { formatMoney, formatQty } from "../utils/format";
+import { formatMoney } from "../utils/format";
 import { ExpiryLabel } from "./ExpiryLabel";
 import { Card, Empty, ErrorBox, secondaryButton } from "./ui";
+import { formatAmount } from "../utils/units";
 
 /** What is left of each purchase, the first to expire first. */
 export function LotTable({
@@ -15,7 +16,7 @@ export function LotTable({
 }) {
   const [error, setError] = useState<string | null>(null);
   const discard = async (lot: Lot) => {
-    const amount = `${lot.material_name} ${formatQty(lot.qty_remaining, lot.unit)}`;
+    const amount = `${lot.material_name} ${formatAmount(lot.qty_remaining, lot)}`;
     if (!(await window.confirm(`確定要報廢 ${amount} 嗎？會從庫存扣除。`)))
       return;
     setError(null);
@@ -50,7 +51,7 @@ export function LotTable({
                   <ExpiryLabel expiresOn={l.expires_on} />
                 </td>
                 <td className="px-4 py-3 text-right whitespace-nowrap">
-                  {formatQty(l.qty_remaining, l.unit)}
+                  {formatAmount(l.qty_remaining, l)}
                 </td>
                 <td className="px-4 py-3 text-soap-accent">
                   {[

@@ -16,8 +16,8 @@ import {
 } from "../components/ui";
 import { Material, Movement, Product } from "../types/type";
 import { isInDayRange } from "../utils/dateRange";
-import { formatQty } from "../utils/format";
 import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
+import { formatAmount } from "../utils/units";
 
 const FILTERS: { label: string; matches: (m: Movement) => boolean }[] = [
   { label: "全部", matches: () => true },
@@ -280,7 +280,7 @@ function MovementEntryForm({
                   >
                     <span className="font-medium">{item.name}</span>
                     <span className="text-soap-accent">
-                      {formatQty(item.current_stock, item.unit)}
+                      {formatAmount(item.current_stock, item)}
                     </span>
                   </button>
                 </li>

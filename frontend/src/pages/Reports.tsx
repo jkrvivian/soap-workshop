@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Card, Empty, ErrorBox, PageHeader } from "../components/ui";
 import { ProductResult, Report } from "../types/type";
 import { formatMoney, formatQty, formatUnitCost } from "../utils/format";
+import { formatAmount } from "../utils/units";
 
 const thisYear = new Date().getFullYear();
 
@@ -130,8 +131,8 @@ export default function Reports() {
                 head={["原料", "生產使用", "報廢", "報廢金額（估計）"]}
                 rows={report.materials.map((m) => [
                   m.name,
-                  formatQty(m.used, m.unit),
-                  m.wasted ? formatQty(m.wasted, m.unit) : "",
+                  formatAmount(m.used, m),
+                  m.wasted ? formatAmount(m.wasted, m) : "",
                   m.wasted && m.avg_unit_cost !== null
                     ? formatMoney(m.wasted * m.avg_unit_cost)
                     : "",

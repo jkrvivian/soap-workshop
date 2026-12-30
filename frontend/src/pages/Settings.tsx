@@ -12,7 +12,7 @@ import {
 import { api } from "../api";
 import { Card, ErrorBox, PageHeader, secondaryButton } from "../components/ui";
 import { BackupStatus, DeletedItem } from "../types/type";
-import { formatQty } from "../utils/format";
+import { formatAmount } from "../utils/units";
 
 export default function Settings() {
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +141,7 @@ export default function Settings() {
                   {d.name}{" "}
                   <span className="text-sm text-soap-accent">
                     {d.item_type === "material" ? "原料" : "產品"}，庫存{" "}
-                    {formatQty(d.current_stock, d.unit)}
+                    {formatAmount(d.current_stock, d)}
                   </span>
                 </span>
                 <button

@@ -7,6 +7,7 @@ pub struct Material {
     pub name: String,
     pub category: String,
     pub unit: String,
+    pub display_unit: Option<String>, // 'kg' or 'L'; amounts stay in `unit`
     pub current_stock: f64,
     pub low_stock_alert: Option<f64>,
     pub note: Option<String>,
@@ -21,6 +22,7 @@ pub struct CreateMaterialRequest {
     pub name: String,
     pub category: String,
     pub unit: String,
+    pub display_unit: Option<String>,
     pub current_stock: f64,
     pub low_stock_alert: Option<f64>,
     pub note: Option<String>,
@@ -30,6 +32,7 @@ pub struct CreateMaterialRequest {
 pub struct UpdateMaterialRequest {
     pub name: String,
     pub category: String,
+    pub display_unit: Option<String>,
     pub low_stock_alert: Option<f64>,
     pub note: Option<String>,
 }

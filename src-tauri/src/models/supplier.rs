@@ -28,6 +28,7 @@ pub struct Lot {
     pub material_id: i64,
     pub material_name: String,
     pub unit: String,
+    pub display_unit: Option<String>,
     pub supplier_name: Option<String>,
     pub received_on: String,
     pub expires_on: Option<String>,

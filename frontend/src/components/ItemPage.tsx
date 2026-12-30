@@ -1,7 +1,6 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { ArrowLeftRight, Edit2, LucideIcon, Trash2 } from "lucide-react";
 import { Material, Product } from "../types/type";
-import { formatQty } from "../utils/format";
 import { ItemSort, searchItems } from "../utils/items";
 import { confirmDiscard, useShortcuts } from "../utils/useShortcuts";
 import { FilterButton } from "./FilterButton";
@@ -9,6 +8,7 @@ import { ItemSearch } from "./ItemSearch";
 import { MovementForm } from "./MovementForm";
 import { StockBadge } from "./StockBadge";
 import { Card, ErrorBox, FormPage, PageHeader } from "./ui";
+import { formatStock } from "../utils/units";
 
 const ALL = "全部";
 
@@ -219,7 +219,7 @@ export function ItemPage<T extends Material | Product>({
                       {item.category ?? "未分類"}
                     </td>
                     <td className="p-4 text-right font-mono font-bold">
-                      {formatQty(item.current_stock)}
+                      {formatStock(item.current_stock, item)}
                     </td>
                     {columns.map((c) => (
                       <td key={c.title} className={`p-4 ${c.className ?? ""}`}>

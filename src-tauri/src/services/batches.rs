@@ -306,6 +306,7 @@ pub mod tests {
             name: name.into(),
             category: "添加物".into(),
             unit: unit.into(),
+            display_unit: None,
             current_stock: stock,
             low_stock_alert: None,
             note: None,

@@ -6,6 +6,7 @@ import { MaterialForm } from "../components/MaterialForm";
 import { MATERIAL_CATEGORIES } from "../types/filters";
 import { Lot } from "../types/type";
 import { formatUnitCost } from "../utils/format";
+import { shownUnit, unitSize } from "../utils/units";
 
 export default function Materials() {
   const [lots, setLots] = useState<Lot[]>([]);
@@ -30,7 +31,7 @@ export default function Materials() {
         {
           title: "單位",
           className: "text-sm text-soap-accent",
-          cell: (m) => m.unit,
+          cell: (m) => shownUnit(m),
         },
         {
           title: "平均成本",
@@ -38,7 +39,7 @@ export default function Materials() {
           cell: (m) =>
             m.avg_unit_cost === null
               ? "--"
-              : `${formatUnitCost(m.avg_unit_cost)} / ${m.unit}`,
+              : `${formatUnitCost(m.avg_unit_cost * unitSize(m))} / ${shownUnit(m)}`,
         },
       ]}
       load={load}

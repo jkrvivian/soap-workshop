@@ -6,6 +6,8 @@ export interface Material {
   name: string;
   category: string;
   unit: string;
+  /** "kg" or "L" to show it that way. Amounts stay in `unit`. */
+  display_unit: string | null;
   current_stock: number;
   low_stock_alert: number | null;
   stock_status: StockStatus;
@@ -36,6 +38,7 @@ export interface Movement {
   item_name: string;
   item_type: "material" | "product";
   item_unit: string;
+  item_display_unit: string | null;
   change_amount: number;
   action_type: MovementActionType;
   reason: MovementReason | null;
@@ -97,7 +100,15 @@ export interface NewMovement {
   purchase: Purchase | null;
 }
 
-export const MATERIAL_UNIT_LIST = ["g", "mL", "個", "張", "捲"] as const;
+export const MATERIAL_UNIT_LIST = [
+  "g",
+  "kg",
+  "mL",
+  "L",
+  "個",
+  "張",
+  "捲",
+] as const;
 export const PRODUCT_UNIT_LIST = ["個", "盒", "組", "瓶"] as const;
 
 const MEASURED_UNITS = ["g", "mL"];
@@ -289,6 +300,7 @@ export interface Lot {
   material_id: number;
   material_name: string;
   unit: string;
+  display_unit: string | null;
   supplier_name: string | null;
   received_on: string;
   expires_on: string | null;
@@ -302,6 +314,7 @@ export interface DeletedItem {
   id: number;
   name: string;
   unit: string;
+  display_unit: string | null;
   current_stock: number;
   deleted_at: string;
 }
@@ -330,6 +343,7 @@ export interface Report {
   materials: {
     name: string;
     unit: string;
+    display_unit: string | null;
     used: number;
     wasted: number;
     avg_unit_cost: number | null;
@@ -338,7 +352,7 @@ export interface Report {
 
 export type UpdateMaterial = Pick<
   Material,
-  "name" | "category" | "low_stock_alert" | "note"
+  "name" | "category" | "display_unit" | "low_stock_alert" | "note"
 >;
 export type NewMaterial = UpdateMaterial &
   Pick<Material, "unit" | "current_stock">;

@@ -184,6 +184,7 @@ macro_rules! select_movements {
             "SELECT il.*, b.batch_no, s.name AS supplier_name,
                 COALESCE(m.name, p.name) AS item_name,
                 COALESCE(m.unit, p.unit) AS item_unit,
+                m.display_unit AS item_display_unit,
                 EXISTS (SELECT 1 FROM inventory_logs r WHERE r.reverses_log_id = il.id) AS is_undone,
                 il.batch_id IS NULL AND il.order_id IS NULL AND il.reverses_log_id IS NULL
                     AND il.new_stock != il.old_stock
@@ -255,6 +256,7 @@ mod tests {
             name: "橄欖油".into(),
             category: "油品".into(),
             unit: "g".into(),
+            display_unit: None,
             current_stock: stock,
             low_stock_alert: Some(100.0),
             note: None,

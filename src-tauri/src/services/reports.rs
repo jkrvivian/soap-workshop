@@ -41,6 +41,7 @@ pub struct ProductResult {
 pub struct MaterialUse {
     pub name: String,
     pub unit: String,
+    pub display_unit: Option<String>,
     pub used: f64,
     pub wasted: f64,
     pub avg_unit_cost: Option<f64>,
@@ -127,7 +128,7 @@ pub async fn yearly(pool: &SqlitePool, year: i32) -> Result<Report, String> {
     .map_err(db_error)?;
 
     let materials = sqlx::query_as(
-        "SELECT m.name, m.unit, m.avg_unit_cost,
+        "SELECT m.name, m.unit, m.display_unit, m.avg_unit_cost,
              SUM(CASE il.reason WHEN 'production' THEN il.change_amount ELSE 0.0 END) AS used,
              SUM(CASE il.reason WHEN 'waste' THEN il.change_amount ELSE 0.0 END) AS wasted
          FROM inventory_logs il JOIN materials m ON m.id = il.item_id

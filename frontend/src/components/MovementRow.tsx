@@ -1,6 +1,7 @@
 import { Movement, MOVEMENT_REASONS } from "../types/type";
-import { formatMoney, formatQty } from "../utils/format";
+import { formatMoney } from "../utils/format";
 import { ArrowDownCircle, ArrowUpCircle, RefreshCw, Undo2 } from "lucide-react";
+import { formatStock, shownUnit } from "../utils/units";
 
 export default function MovementRow({
   m,
@@ -9,6 +10,7 @@ export default function MovementRow({
   m: Movement;
   onUndo?: (m: Movement) => void;
 }) {
+  const units = { unit: m.item_unit, display_unit: m.item_display_unit };
   return (
     <tr className="hover:bg-stone-50 transition-colors">
       <td className="px-6 py-4 text-xs text-soap-accent font-mono">
@@ -42,11 +44,11 @@ export default function MovementRow({
       <td
         className={`px-6 py-4 text-right font-mono font-bold ${m.action_type === "out" ? "text-red-500" : m.action_type === "adj" ? "text-soap-wood" : "text-green-600"}`}
       >
-        {m.action_type === "in" && <>+{formatQty(m.change_amount)}</>}
-        {m.action_type === "out" && <>-{formatQty(m.change_amount)}</>}
-        {m.action_type === "adj" && <>={formatQty(m.change_amount)}</>}
+        {m.action_type === "in" && <>+{formatStock(m.change_amount, units)}</>}
+        {m.action_type === "out" && <>-{formatStock(m.change_amount, units)}</>}
+        {m.action_type === "adj" && <>={formatStock(m.change_amount, units)}</>}
         <span className="text-s font-normal text-soap-accent ml-0.5">
-          {m.item_unit}
+          {shownUnit(units)}
         </span>
       </td>
       <td className="px-6 py-4 text-sm text-soap-accent min-w-48 wrap-anywhere">

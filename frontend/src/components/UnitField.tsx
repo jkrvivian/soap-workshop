@@ -11,12 +11,15 @@ export function UnitField({
   units,
   current,
   loadItems,
+  onChange,
 }: {
   /** The first one is the default. */
   units: readonly string[];
   /** The unit of an existing item, which can't be changed. */
   current?: string;
   loadItems: () => Promise<{ unit: string }[]>;
+  /** Gets an empty text while a new unit is being typed. */
+  onChange?: (unit: string) => void;
 }) {
   const [used, setUsed] = useState<string[]>([]);
   const [unit, setUnit] = useState(current ?? units[0]);
@@ -44,7 +47,10 @@ export function UnitField({
         </Field>
         <button
           type="button"
-          onClick={() => setIsCustom(false)}
+          onClick={() => {
+            setIsCustom(false);
+            onChange?.(unit);
+          }}
           className="mt-1 text-xs font-bold text-soap-wood underline"
         >
           改選現有單位
@@ -57,11 +63,12 @@ export function UnitField({
       <select
         name="unit"
         value={unit}
-        onChange={(e) =>
-          e.target.value === CUSTOM
-            ? setIsCustom(true)
-            : setUnit(e.target.value)
-        }
+        onChange={(e) => {
+          const isNew = e.target.value === CUSTOM;
+          if (isNew) setIsCustom(true);
+          else setUnit(e.target.value);
+          onChange?.(isNew ? "" : e.target.value);
+        }}
         disabled={current !== undefined}
         className={`${inputClass} disabled:opacity-50`}
       >

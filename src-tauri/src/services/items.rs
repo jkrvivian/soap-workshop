@@ -10,7 +10,7 @@ use crate::services::db_error::db_error;
 use crate::services::stock::apply_movement;
 
 /// Other names for weight and volume. Amounts in these could not be compared
-/// with ones in g or mL. Larger units, such as kg, only exist on screen.
+/// with ones in g or mL. Showing a material in kg or L is its `display_unit`.
 const OTHER_MEASURES: [&str; 12] = [
     "g", "kg", "公克", "克", "公斤", "斤", "台斤", "ml", "l", "cc", "毫升", "公升",
 ];
@@ -108,7 +108,7 @@ pub async fn create_material(
     check_limit(req.low_stock_alert.unwrap_or(0.0) >= 0.0)?;
     let unit = check_unit(&req.unit)?;
     if !["g", "mL"].contains(&unit) && OTHER_MEASURES.contains(&unit.to_lowercase().as_str()) {
-        return Err("重量請選 g、容量請選 mL；記錄異動時可以用 kg 或 L 輸入".to_string());
+        return Err("重量請選 g 或 kg、容量請選 mL 或 L".to_string());
     }
     if req.category == "油品" && unit != "g" {
         return Err("油品以重量計算，單位必須是 g".to_string());
@@ -116,12 +116,14 @@ pub async fn create_material(
 
     let mut tx = pool.begin().await.map_err(db_error)?;
     let id = sqlx::query(
-        "INSERT INTO materials (name, category, unit, current_stock, low_stock_alert, note, created_at)
-         VALUES (?, ?, ?, 0, ?, ?, ?)",
+        "INSERT INTO materials
+         (name, category, unit, display_unit, current_stock, low_stock_alert, note, created_at)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
     )
     .bind(name)
     .bind(&req.category)
     .bind(unit)
+    .bind(&req.display_unit)
     .bind(req.low_stock_alert)
     .bind(&req.note)
     .bind(chrono::Utc::now().to_rfc3339())
@@ -174,7 +176,8 @@ pub async fn create_product(pool: &SqlitePool, req: &CreateProductRequest) -> Re
     Ok(id)
 }
 
-/// The unit is fixed once an item exists, so it is not part of an update.
+/// The unit is fixed once an item exists, so it is not part of an update. How
+/// a material is shown can change.
 pub async fn update_material(
     pool: &SqlitePool,
     id: i64,
@@ -183,11 +186,12 @@ pub async fn update_material(
     let name = check_name(&req.name)?;
     check_limit(req.low_stock_alert.unwrap_or(0.0) >= 0.0)?;
     let result = sqlx::query(
-        "UPDATE materials SET name = ?, category = ?, low_stock_alert = ?, note = ?
+        "UPDATE materials SET name = ?, category = ?, display_unit = ?, low_stock_alert = ?, note = ?
          WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(name)
     .bind(&req.category)
+    .bind(&req.display_unit)
     .bind(req.low_stock_alert)
     .bind(&req.note)
     .bind(id)
@@ -293,16 +297,17 @@ pub struct DeletedItem {
     pub id: i64,
     pub name: String,
     pub unit: String,
+    pub display_unit: Option<String>,
     pub current_stock: f64,
     pub deleted_at: String,
 }
 
 pub async fn list_deleted(pool: &SqlitePool) -> Result<Vec<DeletedItem>, String> {
     sqlx::query_as(
-        "SELECT 'material' AS item_type, id, name, unit, current_stock, deleted_at
+        "SELECT 'material' AS item_type, id, name, unit, display_unit, current_stock, deleted_at
          FROM materials WHERE deleted_at IS NOT NULL
          UNION ALL
-         SELECT 'product', id, name, unit, CAST(current_stock AS REAL), deleted_at
+         SELECT 'product', id, name, unit, NULL, CAST(current_stock AS REAL), deleted_at
          FROM products WHERE deleted_at IS NOT NULL
          ORDER BY deleted_at DESC",
     )
@@ -347,6 +352,7 @@ mod tests {
             name: " 椰子油 ".into(),
             category: "油品".into(),
             unit: "g".into(),
+            display_unit: None,
             current_stock: 0.0,
             low_stock_alert: None,
             note: None,
@@ -355,6 +361,7 @@ mod tests {
         let update = UpdateMaterialRequest {
             name: "初榨椰子油".into(),
             category: "油品".into(),
+            display_unit: Some("kg".into()),
             low_stock_alert: Some(500.0),
             note: Some("有機".into()),
         };
@@ -363,9 +370,15 @@ mod tests {
         let saved = &list_materials(&pool).await.unwrap()[0];
         assert_eq!(saved.name, "初榨椰子油");
         assert_eq!(saved.unit, "g");
+        assert_eq!(saved.display_unit.as_deref(), Some("kg"));
         assert_eq!(saved.low_stock_alert, Some(500.0));
 
         assert!(update_material(&pool, 999, &update).await.is_err());
+        let wrong = UpdateMaterialRequest {
+            display_unit: Some("L".into()), // not for something weighed
+            ..update
+        };
+        assert!(update_material(&pool, id, &wrong).await.is_err());
         req.name = "  ".into();
         assert!(create_material(&pool, &req).await.is_err());
     }
@@ -378,6 +391,7 @@ mod tests {
                 name: "原料".into(),
                 category: category.into(),
                 unit: unit.into(),
+                display_unit: None,
                 current_stock: 0.0,
                 low_stock_alert: None,
                 note: None,
