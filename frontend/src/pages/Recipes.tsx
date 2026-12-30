@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Archive, Edit2, Factory, Plus, Trash2 } from "lucide-react";
 import { api } from "../api";
@@ -15,34 +15,29 @@ import {
   secondaryButton,
 } from "../components/ui";
 import { MaterialForm } from "../components/MaterialForm";
+import { AddedProduct } from "../components/ProductForm";
 import { Material, Product, Recipe, Stage, STAGES } from "../types/type";
 import { formatMoney, formatQty, formatUnitCost } from "../utils/format";
 import { batchCost, possibleBatches, shortages } from "../utils/production";
 import { useEditing } from "../utils/useEditing";
 
+/** A new recipe with this product already chosen. */
+type NewForProduct = { newForProduct: AddedProduct };
+
 export default function Recipes() {
+  const request = useLocation().state as NewForProduct | null;
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { editing, open, close, leave, markDirty } = useEditing<Recipe | "new">(
-    "new",
-  );
+  const { editing, open, close, leave, markDirty } = useEditing<
+    Recipe | "new" | NewForProduct
+  >("new", request?.newForProduct ? request : null);
   const navigate = useNavigate();
-  // Set when coming from a new product, to open its blank recipe once.
-  const toFillIn = useRef<number | undefined>(
-    useLocation().state?.fillInProductId,
-  );
 
   const load = useCallback(async () => {
     try {
-      const all = await api.listRecipes();
-      setRecipes(all);
+      setRecipes(await api.listRecipes());
       setError(null);
-      const blank = all.find(
-        (r) => r.product_id === toFillIn.current && r.items.length === 0,
-      );
-      toFillIn.current = undefined;
-      if (blank) open(blank);
     } catch (e) {
       setError(`無法讀取配方: ${e}`);
     } finally {
@@ -52,6 +47,10 @@ export default function Recipes() {
   useEffect(() => {
     load();
   }, [load]);
+  // Forget the request, or going back in the history would open the form again.
+  useEffect(() => {
+    if (request) navigate(".", { replace: true });
+  }, [request, navigate]);
 
   const archive = async (recipe: Recipe) => {
     if (
@@ -69,14 +68,21 @@ export default function Recipes() {
   };
 
   if (editing) {
+    const product =
+      editing !== "new" && "newForProduct" in editing
+        ? editing.newForProduct
+        : null;
+    const recipe =
+      editing === "new" || "newForProduct" in editing ? null : editing;
     return (
       <FormPage
-        title={editing === "new" ? "新增配方" : `編輯配方：${editing.name}`}
+        title={recipe ? `編輯配方：${recipe.name}` : "新增配方"}
         onBack={leave}
       >
         <div onChange={markDirty}>
           <RecipeForm
-            recipe={editing === "new" ? null : editing}
+            recipe={recipe}
+            product={product}
             onFinish={() => {
               close();
               load();
@@ -98,7 +104,7 @@ export default function Recipes() {
       <ErrorBox error={error} />
       {!loading && recipes.length === 0 && (
         <Card>
-          <Empty>還沒有配方。新增產品時會自動建立一份。</Empty>
+          <Empty>還沒有配方。先建立原料與產品，再新增第一個配方。</Empty>
         </Card>
       )}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -106,7 +112,6 @@ export default function Recipes() {
           const possible = possibleBatches(recipe.items);
           const { cost, isComplete } = batchCost(recipe.items);
           const missing = shortages(recipe.items, possible + 1);
-          const isBlank = recipe.items.length === 0;
           return (
             <Card
               key={recipe.id}
@@ -143,51 +148,41 @@ export default function Recipes() {
                     </li>
                   ))}
                 </ul>
-                {isBlank ? (
-                  <p className="text-amber-800 font-bold">
-                    尚未填寫用料，填好後才能製作
-                  </p>
-                ) : (
-                  <>
-                    <p>
-                      {cost > 0
-                        ? `預估原料成本 ${formatMoney(cost)}，每${recipe.product_unit} ${formatUnitCost(cost / recipe.yield_qty)}${isComplete ? "" : "（部分原料沒有進貨金額）"}`
-                        : "記錄進貨金額後，會在這裡估算成本"}
-                    </p>
-                    <p
-                      className={
-                        possible === 0
-                          ? "text-red-600 font-bold"
-                          : "text-soap-accent"
-                      }
-                    >
-                      庫存足夠製作 {possible} 批
-                      {missing.length > 0 &&
-                        `；下一批還缺 ${missing.map((m) => `${m.material_name} ${formatQty(m.missing, m.unit)}`).join("、")}`}
-                    </p>
-                  </>
-                )}
+                <p>
+                  {cost > 0
+                    ? `預估原料成本 ${formatMoney(cost)}，每${recipe.product_unit} ${formatUnitCost(cost / recipe.yield_qty)}${isComplete ? "" : "（部分原料沒有進貨金額）"}`
+                    : "記錄進貨金額後，會在這裡估算成本"}
+                </p>
+                <p
+                  className={
+                    possible === 0
+                      ? "text-red-600 font-bold"
+                      : "text-soap-accent"
+                  }
+                >
+                  庫存足夠製作 {possible} 批
+                  {missing.length > 0 &&
+                    `；下一批還缺 ${missing.map((m) => `${m.material_name} ${formatQty(m.missing, m.unit)}`).join("、")}`}
+                </p>
                 {recipe.note && (
                   <p className="text-soap-accent whitespace-pre-wrap">
                     {recipe.note}
                   </p>
                 )}
                 <div className="flex gap-2">
-                  {!isBlank && (
-                    <button
-                      className={secondaryButton}
-                      onClick={() =>
-                        navigate("/batches", { state: { recipeId: recipe.id } })
-                      }
-                    >
-                      <Factory size={16} /> 製作
-                    </button>
-                  )}
+                  <button
+                    className={secondaryButton}
+                    onClick={() =>
+                      navigate("/batches", { state: { recipeId: recipe.id } })
+                    }
+                  >
+                    <Factory size={16} /> 製作
+                  </button>
                   <button
                     className={secondaryButton}
                     onClick={() => open(recipe)}
                   >
-                    <Edit2 size={16} /> {isBlank ? "填寫用料" : "編輯"}
+                    <Edit2 size={16} /> 編輯
                   </button>
                   <button
                     className={secondaryButton}
@@ -224,29 +219,33 @@ const emptyRow = (): Row => ({
 
 function RecipeForm({
   recipe,
+  product,
   onFinish,
 }: {
   recipe: Recipe | null;
+  /** Fills in a new recipe for this product. */
+  product: AddedProduct | null;
   onFinish: () => void;
 }) {
   const [materials, setMaterials] = useState<Material[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [productId, setProductId] = useState(
-    recipe ? String(recipe.product_id) : "",
+    String(recipe?.product_id ?? product?.id ?? ""),
   );
-  const [name, setName] = useState(recipe?.name ?? "");
-  const [yieldQty, setYieldQty] = useState(String(recipe?.yield_qty ?? ""));
+  const [name, setName] = useState(recipe?.name ?? product?.name ?? "");
+  const [yieldQty, setYieldQty] = useState(
+    String(recipe?.yield_qty ?? (product ? 10 : "")),
+  );
   const [cureDays, setCureDays] = useState(String(recipe?.cure_days ?? 42));
   const [note, setNote] = useState(recipe?.note ?? "");
-  const [rows, setRows] = useState<Row[]>(() =>
-    recipe?.items.length
-      ? recipe.items.map((i) => ({
-          key: nextKey++,
-          material_id: String(i.material_id),
-          stage: i.stage,
-          quantity: String(i.quantity),
-        }))
-      : [emptyRow()],
+  const [rows, setRows] = useState<Row[]>(
+    () =>
+      recipe?.items.map((i) => ({
+        key: nextKey++,
+        material_id: String(i.material_id),
+        stage: i.stage,
+        quantity: String(i.quantity),
+      })) ?? [emptyRow()],
   );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

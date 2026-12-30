@@ -64,8 +64,7 @@ pub async fn create(
         "INSERT INTO production_batches
          (recipe_id, product_id, status, planned_qty, cure_days, note, created_at)
          SELECT id, product_id, 'planned', ?, cure_days, ?, ?
-         FROM recipes r WHERE id = ? AND archived_at IS NULL
-         AND EXISTS(SELECT 1 FROM recipe_items WHERE recipe_id = r.id)",
+         FROM recipes WHERE id = ? AND archived_at IS NULL",
     )
     .bind(req.planned_qty)
     .bind(&req.note)
@@ -75,7 +74,7 @@ pub async fn create(
     .await
     .map_err(db_error)?;
     if id.rows_affected() == 0 {
-        return Err("無法使用此配方，可能已有新版本或尚未填寫用料，請重新選擇".to_string());
+        return Err("查無此配方，可能已有新版本，請重新選擇".to_string());
     }
     let id = id.last_insert_rowid();
 
@@ -518,45 +517,10 @@ pub mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_product_gets_a_recipe_to_fill_in() {
+    async fn a_new_product_has_no_recipe() {
         let (_dir, pool) = test_pool().await;
-        let soap = product(&pool, "玫瑰皂", 0).await;
-        let blank = recipes::list(&pool).await.unwrap().remove(0);
-        assert_eq!((blank.product_id, blank.name.as_str()), (soap, "玫瑰皂"));
-        assert_eq!((blank.yield_qty, blank.cure_days), (10, 42));
-        assert!(blank.items.is_empty());
-
-        // It can't be made yet, and doesn't stop the product being deleted.
-        let mut batch = CreateBatchRequest {
-            recipe_id: blank.id,
-            planned_qty: 10,
-            items: vec![],
-            note: None,
-            started_on: None,
-        };
-        let today = day("2026-12-30");
-        assert!(create(&pool, &batch, today).await.is_err());
-        items::remove_product(&pool, soap).await.unwrap();
+        product(&pool, "玫瑰皂", 0).await;
         assert!(recipes::list(&pool).await.unwrap().is_empty());
-        items::restore(&pool, "product", soap).await.unwrap();
-
-        // Adding a recipe for the product fills in the blank one.
-        let oil = material(&pool, "橄欖油", "g", 1000.0).await;
-        let request = SaveRecipeRequest {
-            product_id: soap,
-            name: "玫瑰皂".into(),
-            yield_qty: 8,
-            cure_days: 30,
-            note: None,
-            items: vec![use_of(oil, "start", 500.0)],
-        };
-        assert_eq!(recipes::save(&pool, None, &request).await, Ok(blank.id));
-        batch.items = request.items.clone();
-        create(&pool, &batch, today).await.unwrap();
-        // A second recipe for the same product stays possible.
-        let second = recipes::save(&pool, None, &request).await.unwrap();
-        assert_ne!(second, blank.id);
-        assert_eq!(recipes::list(&pool).await.unwrap().len(), 2);
     }
 
     #[tokio::test]

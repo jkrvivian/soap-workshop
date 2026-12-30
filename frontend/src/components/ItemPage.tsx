@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
-import { ArrowLeftRight, Edit2, Trash2 } from "lucide-react";
+import { ArrowLeftRight, Edit2, LucideIcon, Trash2 } from "lucide-react";
 import { Material, Product } from "../types/type";
 import { formatQty } from "../utils/format";
 import { ItemSort, searchItems } from "../utils/items";
@@ -25,6 +25,7 @@ export function ItemPage<T extends Material | Product>({
   columns,
   load,
   remove,
+  rowAction,
   onAdd,
   renderForm,
   notice,
@@ -45,6 +46,8 @@ export function ItemPage<T extends Material | Product>({
   /** Must keep its identity between renders. */
   load: () => Promise<T[]>;
   remove: (id: number) => Promise<unknown>;
+  /** An extra button in each row. */
+  rowAction?: { label: string; Icon: LucideIcon; run: (item: T) => void };
   onAdd?: () => void;
   renderForm: (item: T | null, onFinish: () => void) => ReactNode;
   notice?: ReactNode;
@@ -144,6 +147,7 @@ export function ItemPage<T extends Material | Product>({
       Icon: Edit2,
       run: (item: T) => open({ mode: "edit", item }),
     },
+    ...(rowAction ? [rowAction] : []),
     { label: "刪除", Icon: Trash2, run: (item: T) => removeItem(item.id) },
   ];
 

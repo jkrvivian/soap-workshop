@@ -7,7 +7,6 @@ use crate::models::material::{CreateMaterialRequest, Material, UpdateMaterialReq
 use crate::models::movement::NewMovement;
 use crate::models::product::{CreateProductRequest, Product, UpdateProductRequest};
 use crate::services::db_error::db_error;
-use crate::services::recipes;
 use crate::services::stock::apply_movement;
 
 /// Base units. Larger ones, such as kg, only exist on screen.
@@ -125,7 +124,6 @@ pub async fn create_material(
     Ok(id)
 }
 
-/// Also creates a blank recipe for the product.
 pub async fn create_product(pool: &SqlitePool, req: &CreateProductRequest) -> Result<i64, String> {
     let name = check_name(&req.name)?;
     check_limit(req.low_stock_alert.unwrap_or(0) >= 0)?;
@@ -158,7 +156,6 @@ pub async fn create_product(pool: &SqlitePool, req: &CreateProductRequest) -> Re
         )
         .await?;
     }
-    recipes::create_blank(&mut tx, id, name).await?;
     tx.commit().await.map_err(db_error)?;
     Ok(id)
 }
@@ -241,8 +238,7 @@ pub async fn remove_material(pool: &SqlitePool, id: i64) -> Result<(), String> {
 
 pub async fn remove_product(pool: &SqlitePool, id: i64) -> Result<(), String> {
     let recipe: Option<String> = sqlx::query_scalar(
-        "SELECT name FROM recipes r WHERE product_id = ? AND archived_at IS NULL
-         AND EXISTS(SELECT 1 FROM recipe_items WHERE recipe_id = r.id) LIMIT 1",
+        "SELECT name FROM recipes WHERE product_id = ? AND archived_at IS NULL LIMIT 1",
     )
     .bind(id)
     .fetch_optional(pool)

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { BookOpen } from "lucide-react";
 import { api } from "../api";
 import { ItemPage } from "../components/ItemPage";
 import { AddedProduct, ProductForm } from "../components/ProductForm";
@@ -8,6 +9,7 @@ import { formatMoney, formatQty } from "../utils/format";
 
 export default function Products() {
   const [added, setAdded] = useState<AddedProduct | null>(null);
+  const navigate = useNavigate();
 
   return (
     <ItemPage
@@ -40,6 +42,12 @@ export default function Products() {
       ]}
       load={api.listProducts}
       remove={api.removeProduct}
+      rowAction={{
+        label: "建立配方",
+        Icon: BookOpen,
+        run: ({ id, name }) =>
+          navigate("/recipes", { state: { newForProduct: { id, name } } }),
+      }}
       onAdd={() => setAdded(null)}
       renderForm={(item, onFinish) => (
         <ProductForm
@@ -56,13 +64,13 @@ export default function Products() {
             role="status"
             className="bg-white border border-stone-200 rounded-lg p-4 flex items-center justify-between gap-3"
           >
-            <span>已新增「{added.name}」，並建立一份待填用料的配方。</span>
+            <span>已新增「{added.name}」。</span>
             <Link
               to="/recipes"
-              state={{ fillInProductId: added.id }}
+              state={{ newForProduct: added }}
               className="font-bold text-soap-wood underline whitespace-nowrap"
             >
-              填寫用料
+              建立配方
             </Link>
           </div>
         )
