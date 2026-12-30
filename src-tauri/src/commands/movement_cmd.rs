@@ -2,6 +2,7 @@ use sqlx::SqlitePool;
 use tauri::State;
 
 use crate::models::movement::{CreateMovementRequest, Movement};
+use crate::services::db_error::db_error;
 use crate::services::stock::{self, apply_movement};
 
 #[tauri::command]
@@ -15,13 +16,18 @@ pub async fn list_recent_movements(pool: State<'_, SqlitePool>) -> Result<Vec<Mo
 }
 
 #[tauri::command]
+pub async fn list_purchases(pool: State<'_, SqlitePool>) -> Result<Vec<Movement>, String> {
+    stock::list_purchases(&pool).await
+}
+
+#[tauri::command]
 pub async fn add_inventory(
     pool: State<'_, SqlitePool>,
     req: CreateMovementRequest,
 ) -> Result<(), String> {
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     apply_movement(&mut tx, &req.as_movement()).await?;
-    tx.commit().await.map_err(|e| e.to_string())
+    tx.commit().await.map_err(db_error)
 }
 
 #[tauri::command]

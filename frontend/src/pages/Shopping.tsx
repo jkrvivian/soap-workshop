@@ -8,7 +8,7 @@ import {
   PageHeader,
   secondaryButton,
 } from "../components/ui";
-import { formatMoney, formatQty } from "../utils/format";
+import { formatMoney, formatQty, today } from "../utils/format";
 import { ShoppingItem, shoppingList } from "../utils/shopping";
 
 export default function Shopping() {
@@ -16,8 +16,9 @@ export default function Shopping() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([api.listMaterials(), api.listBatches()]).then(
-      ([materials, batches]) => setItems(shoppingList(materials, batches)),
+    Promise.all([api.listMaterials(), api.listBatches(), api.listLots()]).then(
+      ([materials, batches, lots]) =>
+        setItems(shoppingList(materials, batches, lots, today())),
       (e) => setError(`無法讀取採購清單: ${e}`),
     );
   }, []);
@@ -59,9 +60,16 @@ export default function Shopping() {
               <tbody className="divide-y divide-stone-100">
                 {items.map((i) => (
                   <tr key={i.material.id}>
-                    <td className="px-6 py-3 font-bold">{i.material.name}</td>
+                    <td className="px-6 py-3 font-bold">
+                      {i.material.name}
+                      {i.expired > 0 && (
+                        <div className="text-sm font-normal text-red-600">
+                          另有 {formatQty(i.expired, i.material.unit)} 已過期
+                        </div>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-right">
-                      {formatQty(i.material.current_stock)}
+                      {formatQty(i.usable)}
                     </td>
                     <td className="px-4 py-3 text-right">
                       {formatQty(i.needed)}

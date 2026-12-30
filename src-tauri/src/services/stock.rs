@@ -4,6 +4,7 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::models::movement::{Movement, NewMovement};
+use crate::services::db_error::db_error;
 use crate::services::lots;
 
 const REASONS: [&str; 8] = [
@@ -71,7 +72,7 @@ pub async fn apply_movement(
         .bind(req.reverses_log_id.is_some()) // undoing works on deleted items too
         .fetch_optional(&mut *conn)
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(db_error)?
         .ok_or("查無此項目，可能已被刪除")?;
 
     let new_stock = match req.action_type {
@@ -109,7 +110,7 @@ pub async fn apply_movement(
     .bind(chrono::Utc::now().to_rfc3339())
     .execute(&mut *conn)
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(db_error)?
     .last_insert_rowid();
 
     sqlx::query(update_stock)
@@ -117,7 +118,7 @@ pub async fn apply_movement(
         .bind(req.item_id)
         .execute(&mut *conn)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
 
     if req.item_type == "material" {
         lots::track(conn, req, log_id, old_stock, new_stock).await?;
@@ -135,7 +136,7 @@ pub async fn reverse(conn: &mut SqliteConnection, log_id: i64, note: &str) -> Re
     .bind(log_id)
     .fetch_optional(&mut *conn)
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(db_error)?
     .ok_or("這筆異動無法復原，可能已經復原過")?;
     let amount = round(effect.abs());
     if amount == 0.0 {
@@ -161,7 +162,7 @@ pub async fn reverse(conn: &mut SqliteConnection, log_id: i64, note: &str) -> Re
 
 /// Undoes a movement typed in by hand. Batches and orders have their own steps.
 pub async fn undo(pool: &SqlitePool, log_id: i64) -> Result<(), String> {
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     let is_manual: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM inventory_logs
          WHERE id = ? AND batch_id IS NULL AND order_id IS NULL)",
@@ -169,12 +170,33 @@ pub async fn undo(pool: &SqlitePool, log_id: i64) -> Result<(), String> {
     .bind(log_id)
     .fetch_one(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if !is_manual {
         return Err("批次與訂單的異動請從該批次或訂單處理".to_string());
     }
     reverse(&mut tx, log_id, "復原異動").await?;
-    tx.commit().await.map_err(|e| e.to_string())
+    tx.commit().await.map_err(db_error)
+}
+
+macro_rules! select_movements {
+    ($tail:literal) => {
+        concat!(
+            "SELECT il.*, b.batch_no, s.name AS supplier_name,
+                COALESCE(m.name, p.name) AS item_name,
+                COALESCE(m.unit, p.unit) AS item_unit,
+                EXISTS (SELECT 1 FROM inventory_logs r WHERE r.reverses_log_id = il.id) AS is_undone,
+                il.batch_id IS NULL AND il.order_id IS NULL AND il.reverses_log_id IS NULL
+                    AND il.new_stock != il.old_stock
+                    AND NOT EXISTS (SELECT 1 FROM inventory_logs r WHERE r.reverses_log_id = il.id)
+                    AS can_undo
+             FROM inventory_logs il
+             LEFT JOIN materials m ON il.item_type = 'material' AND il.item_id = m.id
+             LEFT JOIN products p ON il.item_type = 'product' AND il.item_id = p.id
+             LEFT JOIN production_batches b ON b.id = il.batch_id
+             LEFT JOIN suppliers s ON s.id = il.supplier_id ",
+            $tail
+        )
+    };
 }
 
 /// Newest first. `None` returns everything.
@@ -182,27 +204,21 @@ pub async fn list_movements(
     pool: &SqlitePool,
     limit: Option<i64>,
 ) -> Result<Vec<Movement>, String> {
-    sqlx::query_as(
-        "SELECT il.*, b.batch_no, s.name AS supplier_name,
-            COALESCE(m.name, p.name) AS item_name,
-            COALESCE(m.unit, p.unit) AS item_unit,
-            EXISTS (SELECT 1 FROM inventory_logs r WHERE r.reverses_log_id = il.id) AS is_undone,
-            il.batch_id IS NULL AND il.order_id IS NULL AND il.reverses_log_id IS NULL
-                AND il.new_stock != il.old_stock
-                AND NOT EXISTS (SELECT 1 FROM inventory_logs r WHERE r.reverses_log_id = il.id)
-                AS can_undo
-         FROM inventory_logs il
-         LEFT JOIN materials m ON il.item_type = 'material' AND il.item_id = m.id
-         LEFT JOIN products p ON il.item_type = 'product' AND il.item_id = p.id
-         LEFT JOIN production_batches b ON b.id = il.batch_id
-         LEFT JOIN suppliers s ON s.id = il.supplier_id
-         ORDER BY il.id DESC
-         LIMIT ?",
-    )
-    .bind(limit.unwrap_or(-1)) // SQLite reads a negative limit as none
+    sqlx::query_as(select_movements!("ORDER BY il.id DESC LIMIT ?"))
+        .bind(limit.unwrap_or(-1)) // SQLite reads a negative limit as none
+        .fetch_all(pool)
+        .await
+        .map_err(db_error)
+}
+
+/// What was bought from suppliers, newest first. Undone purchases are left out.
+pub async fn list_purchases(pool: &SqlitePool) -> Result<Vec<Movement>, String> {
+    sqlx::query_as(select_movements!(
+        "WHERE il.supplier_id IS NOT NULL AND NOT is_undone ORDER BY il.id DESC"
+    ))
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())
+    .map_err(db_error)
 }
 
 #[cfg(test)]
@@ -210,9 +226,10 @@ mod tests {
     use super::*;
     use crate::db::testing::test_pool;
     use crate::models::material::CreateMaterialRequest;
-    use crate::models::movement::CreateMovementRequest;
+    use crate::models::movement::{CreateMovementRequest, Purchase};
     use crate::models::product::CreateProductRequest;
-    use crate::services::items;
+    use crate::models::supplier::SaveSupplierRequest;
+    use crate::services::{items, suppliers};
 
     fn movement(item_type: &str, id: i64, action: &str, amount: f64) -> CreateMovementRequest {
         CreateMovementRequest {
@@ -348,6 +365,49 @@ mod tests {
         assert!(undo(&pool, logs[0].id).await.is_err()); // an undo can't be undone
         assert_eq!(logs.iter().filter(|l| l.can_undo).count(), 1);
         assert_eq!(logs.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn lists_purchases_from_suppliers_that_were_not_undone() {
+        let (_dir, pool) = test_pool().await;
+        let id = material(&pool, 100.0).await;
+        let supplier = SaveSupplierRequest {
+            name: "油行".into(),
+            contact: None,
+            phone: None,
+            email: None,
+            note: None,
+        };
+        let supplier = suppliers::save(&pool, None, &supplier).await.unwrap();
+        for (amount, supplier_id) in [
+            (1.0, Some(supplier)),
+            (2.0, None),
+            (3.0, Some(supplier)),
+            (4.0, Some(supplier)),
+        ] {
+            let purchase = CreateMovementRequest {
+                purchase: Some(Purchase {
+                    supplier_id,
+                    total_cost: Some(50),
+                    received_on: "2026-01-01".parse().unwrap(),
+                    expires_on: None,
+                }),
+                ..movement("material", id, "in", amount)
+            };
+            apply(&pool, purchase).await.unwrap();
+        }
+        let bought = list_movements(&pool, Some(2)).await.unwrap()[1].id;
+        undo(&pool, bought).await.unwrap();
+
+        let purchases = list_purchases(&pool).await.unwrap();
+        let amounts: Vec<_> = purchases.iter().map(|p| p.change_amount).collect();
+        assert_eq!(amounts, [4.0, 1.0]);
+        assert_eq!(purchases[0].supplier_name.as_deref(), Some("油行"));
+
+        // The same as filtering the whole history
+        let mut all = list_movements(&pool, None).await.unwrap();
+        all.retain(|m| m.supplier_id.is_some() && !m.is_undone);
+        assert_eq!(format!("{purchases:?}"), format!("{all:?}"));
     }
 
     #[tokio::test]

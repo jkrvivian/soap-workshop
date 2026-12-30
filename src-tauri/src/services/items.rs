@@ -6,6 +6,7 @@ use sqlx::{FromRow, SqlitePool};
 use crate::models::material::{CreateMaterialRequest, Material, UpdateMaterialRequest};
 use crate::models::movement::NewMovement;
 use crate::models::product::{CreateProductRequest, Product, UpdateProductRequest};
+use crate::services::db_error::db_error;
 use crate::services::recipes;
 use crate::services::stock::apply_movement;
 
@@ -78,14 +79,14 @@ pub async fn list_materials(pool: &SqlitePool) -> Result<Vec<Material>, String> 
     sqlx::query_as(select_items!("materials", "", " WHERE deleted_at IS NULL"))
         .fetch_all(pool)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(db_error)
 }
 
 pub async fn list_products(pool: &SqlitePool) -> Result<Vec<Product>, String> {
     sqlx::query_as(select_products!(" WHERE deleted_at IS NULL"))
         .fetch_all(pool)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(db_error)
 }
 
 pub async fn create_material(
@@ -101,7 +102,7 @@ pub async fn create_material(
         return Err("油品以重量計算，單位必須是 g".to_string());
     }
 
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     let id = sqlx::query(
         "INSERT INTO materials (name, category, unit, current_stock, low_stock_alert, note, created_at)
          VALUES (?, ?, ?, 0, ?, ?, ?)",
@@ -114,13 +115,13 @@ pub async fn create_material(
     .bind(chrono::Utc::now().to_rfc3339())
     .execute(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(db_error)?
     .last_insert_rowid();
 
     if req.current_stock != 0.0 {
         apply_movement(&mut tx, &opening_stock("material", id, req.current_stock)).await?;
     }
-    tx.commit().await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(db_error)?;
     Ok(id)
 }
 
@@ -132,7 +133,7 @@ pub async fn create_product(pool: &SqlitePool, req: &CreateProductRequest) -> Re
         return Err("價格不可為負數".to_string());
     }
 
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     let id = sqlx::query(
         "INSERT INTO products
          (name, category, unit, current_stock, low_stock_alert, price, note, created_at)
@@ -147,7 +148,7 @@ pub async fn create_product(pool: &SqlitePool, req: &CreateProductRequest) -> Re
     .bind(chrono::Utc::now().to_rfc3339())
     .execute(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(db_error)?
     .last_insert_rowid();
 
     if req.current_stock != 0 {
@@ -158,7 +159,7 @@ pub async fn create_product(pool: &SqlitePool, req: &CreateProductRequest) -> Re
         .await?;
     }
     recipes::create_blank(&mut tx, id, name).await?;
-    tx.commit().await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(db_error)?;
     Ok(id)
 }
 
@@ -181,7 +182,7 @@ pub async fn update_material(
     .bind(id)
     .execute(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     check_updated(result.rows_affected())
 }
 
@@ -207,7 +208,7 @@ pub async fn update_product(
     .bind(id)
     .execute(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     check_updated(result.rows_affected())
 }
 
@@ -219,7 +220,7 @@ pub async fn remove_material(pool: &SqlitePool, id: i64) -> Result<(), String> {
     .bind(id)
     .fetch_optional(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if let Some(name) = recipe {
         return Err(format!("配方「{name}」使用這個原料，請先修改或封存配方"));
     }
@@ -231,7 +232,7 @@ pub async fn remove_material(pool: &SqlitePool, id: i64) -> Result<(), String> {
     .bind(id)
     .fetch_one(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if in_batch {
         return Err("尚未完成的批次需要這個原料，無法刪除".to_string());
     }
@@ -246,7 +247,7 @@ pub async fn remove_product(pool: &SqlitePool, id: i64) -> Result<(), String> {
     .bind(id)
     .fetch_optional(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if let Some(name) = recipe {
         return Err(format!("配方「{name}」製作這個產品，請先封存配方"));
     }
@@ -257,7 +258,7 @@ pub async fn remove_product(pool: &SqlitePool, id: i64) -> Result<(), String> {
     .bind(id)
     .fetch_one(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if in_batch {
         return Err("這個產品還有未完成的批次，無法刪除".to_string());
     }
@@ -268,7 +269,7 @@ pub async fn remove_product(pool: &SqlitePool, id: i64) -> Result<(), String> {
     .bind(id)
     .fetch_one(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if in_order {
         return Err("這個產品還有未交貨的訂單，無法刪除".to_string());
     }
@@ -297,7 +298,7 @@ pub async fn list_deleted(pool: &SqlitePool) -> Result<Vec<DeletedItem>, String>
     )
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())
+    .map_err(db_error)
 }
 
 pub async fn restore(pool: &SqlitePool, item_type: &str, id: i64) -> Result<(), String> {
@@ -310,7 +311,7 @@ pub async fn restore(pool: &SqlitePool, item_type: &str, id: i64) -> Result<(), 
         .bind(id)
         .execute(pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
     check_updated(result.rows_affected())
 }
 
@@ -320,7 +321,7 @@ async fn soft_delete(pool: &SqlitePool, sql: &'static str, id: i64) -> Result<()
         .bind(id)
         .execute(pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
     Ok(())
 }
 

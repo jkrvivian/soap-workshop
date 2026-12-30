@@ -7,6 +7,7 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::models::recipe::{Ingredient, Recipe, RecipeItem, SaveRecipeRequest};
+use crate::services::db_error::db_error;
 use crate::services::items::check_name;
 
 pub async fn list(pool: &SqlitePool) -> Result<Vec<Recipe>, String> {
@@ -17,7 +18,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Recipe>, String> {
     )
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     let items: Vec<RecipeItem> = sqlx::query_as(
         "SELECT i.*, m.name AS material_name, m.category, m.unit, m.current_stock, m.avg_unit_cost
          FROM recipe_items i
@@ -27,7 +28,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Recipe>, String> {
     )
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     for item in items {
         if let Some(recipe) = recipes.iter_mut().find(|r| r.id == item.recipe_id) {
             recipe.items.push(item);
@@ -53,7 +54,7 @@ pub async fn create_blank(
     .execute(conn)
     .await
     .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(db_error)
 }
 
 /// Shared by recipes and batches. Zero is allowed only where a batch may skip
@@ -97,7 +98,7 @@ pub async fn save(
         return Err("請至少加入一種製作原料".to_string());
     }
 
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     let mut version = 1;
     let id = match id {
         Some(id) => Some(id),
@@ -108,7 +109,7 @@ pub async fn save(
         .bind(req.product_id)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|e| e.to_string())?,
+        .map_err(db_error)?,
     };
     if let Some(id) = id {
         let (current, used): (i64, bool) = sqlx::query_as(
@@ -118,7 +119,7 @@ pub async fn save(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(db_error)?
         .ok_or("查無此配方，可能已被封存")?;
 
         if !used {
@@ -134,14 +135,14 @@ pub async fn save(
             .bind(id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(db_error)?;
             sqlx::query("DELETE FROM recipe_items WHERE recipe_id = ?")
                 .bind(id)
                 .execute(&mut *tx)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(db_error)?;
             insert_items(&mut tx, id, req).await?;
-            tx.commit().await.map_err(|e| e.to_string())?;
+            tx.commit().await.map_err(db_error)?;
             return Ok(id);
         }
         set_archived(&mut tx, id).await?;
@@ -161,10 +162,10 @@ pub async fn save(
     .bind(chrono::Utc::now().to_rfc3339())
     .execute(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(db_error)?
     .last_insert_rowid();
     insert_items(&mut tx, id, req).await?;
-    tx.commit().await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(db_error)?;
     Ok(id)
 }
 
@@ -179,7 +180,7 @@ async fn insert_items(
     .bind(req.product_id)
     .fetch_one(&mut *conn)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if !product_exists {
         return Err("查無此產品，可能已被刪除".to_string());
     }
@@ -194,7 +195,7 @@ async fn insert_items(
         .bind(item.material_id)
         .execute(&mut *conn)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
         if added.rows_affected() == 0 {
             return Err("查無此原料，可能已被刪除".to_string());
         }
@@ -203,7 +204,7 @@ async fn insert_items(
 }
 
 pub async fn archive(pool: &SqlitePool, id: i64) -> Result<(), String> {
-    let mut conn = pool.acquire().await.map_err(|e| e.to_string())?;
+    let mut conn = pool.acquire().await.map_err(db_error)?;
     set_archived(&mut conn, id).await
 }
 
@@ -214,5 +215,5 @@ async fn set_archived(conn: &mut SqliteConnection, id: i64) -> Result<(), String
         .execute(conn)
         .await
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(db_error)
 }

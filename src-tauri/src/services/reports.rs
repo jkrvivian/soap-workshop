@@ -4,6 +4,8 @@
 use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
 
+use crate::services::db_error::db_error;
+
 #[derive(Debug, Serialize)]
 pub struct Report {
     /// The first year with any record, for choosing a year.
@@ -54,7 +56,7 @@ pub async fn yearly(pool: &SqlitePool, year: i32) -> Result<Report, String> {
     )
     .fetch_one(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
 
     let months = sqlx::query_as(
         "WITH RECURSIVE m(month) AS (SELECT 1 UNION ALL SELECT month + 1 FROM m WHERE month < 12),
@@ -88,7 +90,7 @@ pub async fn yearly(pool: &SqlitePool, year: i32) -> Result<Report, String> {
     .bind(&year)
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
 
     let products = sqlx::query_as(
         "WITH costs AS (
@@ -122,7 +124,7 @@ pub async fn yearly(pool: &SqlitePool, year: i32) -> Result<Report, String> {
     .bind(&year)
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
 
     let materials = sqlx::query_as(
         "SELECT m.name, m.unit, m.avg_unit_cost,
@@ -138,7 +140,7 @@ pub async fn yearly(pool: &SqlitePool, year: i32) -> Result<Report, String> {
     .bind(&year)
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
 
     Ok(Report {
         first_year: first_year.unwrap_or_else(|| year.parse().unwrap_or(0)),

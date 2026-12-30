@@ -90,6 +90,7 @@ fn main() {
             commands::movement_cmd::list_movements,
             commands::movement_cmd::add_inventory,
             commands::movement_cmd::list_recent_movements,
+            commands::movement_cmd::list_purchases,
             commands::movement_cmd::undo_movement,
             commands::recipe_cmd::list_recipes,
             commands::recipe_cmd::save_recipe,

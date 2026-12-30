@@ -7,6 +7,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 use crate::models::batch::{Batch, BatchItem, CreateBatchRequest};
 use crate::models::movement::NewMovement;
 use crate::models::recipe::Ingredient;
+use crate::services::db_error::db_error;
 use crate::services::recipes::check_ingredients;
 use crate::services::stock::apply_movement;
 
@@ -24,14 +25,14 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Batch>, String> {
     )
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     let items: Vec<BatchItem> = sqlx::query_as(
         "SELECT i.*, m.name AS material_name, m.unit, m.current_stock
          FROM batch_materials i JOIN materials m ON m.id = i.material_id ORDER BY i.rowid",
     )
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
 
     let mut by_batch = std::collections::HashMap::<i64, Vec<BatchItem>>::new();
     for item in items {
@@ -58,7 +59,7 @@ pub async fn create(
     }
     check_ingredients(&req.items, true)?;
 
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     let id = sqlx::query(
         "INSERT INTO production_batches
          (recipe_id, product_id, status, planned_qty, cure_days, note, created_at)
@@ -72,7 +73,7 @@ pub async fn create(
     .bind(req.recipe_id)
     .execute(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if id.rows_affected() == 0 {
         return Err("無法使用此配方，可能已有新版本或尚未填寫用料，請重新選擇".to_string());
     }
@@ -89,12 +90,12 @@ pub async fn create(
         .bind(item.quantity)
         .execute(&mut *tx)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
     }
     if let Some(day) = req.started_on {
         start_in(&mut tx, id, day, &req.items, today).await?;
     }
-    tx.commit().await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(db_error)?;
     Ok(id)
 }
 
@@ -106,9 +107,9 @@ pub async fn start(
     items: &[Ingredient],
     today: NaiveDate,
 ) -> Result<(), String> {
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     start_in(&mut tx, id, started_on, items, today).await?;
-    tx.commit().await.map_err(|e| e.to_string())
+    tx.commit().await.map_err(db_error)
 }
 
 async fn start_in(
@@ -127,7 +128,7 @@ async fn start_in(
             .bind(&prefix)
             .fetch_one(&mut *conn)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(db_error)?;
     let cure_days: i64 = sqlx::query_scalar(
         "UPDATE production_batches SET status = 'curing', batch_no = ?, started_on = ?
          WHERE id = ? AND status = 'planned' RETURNING cure_days",
@@ -137,14 +138,14 @@ async fn start_in(
     .bind(id)
     .fetch_optional(&mut *conn)
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(db_error)?
     .ok_or("這個批次不是計畫中，無法開始")?;
     sqlx::query("UPDATE production_batches SET ready_on = ? WHERE id = ?")
         .bind((started_on + Days::new(cure_days as u64)).to_string())
         .bind(id)
         .execute(&mut *conn)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
     deduct(conn, id, "start", items).await
 }
 
@@ -158,7 +159,7 @@ pub async fn finish(
     if actual_qty < 1 {
         return Err("可用數量至少為 1；若全部不可用，請記錄為失敗".to_string());
     }
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     end(&mut tx, id, "curing", "finished", None).await?;
     let product_id: i64 = sqlx::query_scalar(
         "UPDATE production_batches SET actual_qty = ? WHERE id = ? RETURNING product_id",
@@ -167,7 +168,7 @@ pub async fn finish(
     .bind(id)
     .fetch_one(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     deduct(&mut tx, id, "finish", items).await?;
     apply_movement(
         &mut tx,
@@ -182,7 +183,7 @@ pub async fn finish(
         },
     )
     .await?;
-    tx.commit().await.map_err(|e| e.to_string())
+    tx.commit().await.map_err(db_error)
 }
 
 /// The ingredients stay deducted: they were used.
@@ -191,13 +192,13 @@ pub async fn fail(pool: &SqlitePool, id: i64, reason: &str) -> Result<(), String
     if reason.is_empty() {
         return Err("請填寫失敗原因".to_string());
     }
-    let mut conn = pool.acquire().await.map_err(|e| e.to_string())?;
+    let mut conn = pool.acquire().await.map_err(db_error)?;
     end(&mut conn, id, "curing", "failed", Some(reason)).await
 }
 
 /// Only before the start, so there is no stock to give back.
 pub async fn cancel(pool: &SqlitePool, id: i64) -> Result<(), String> {
-    let mut conn = pool.acquire().await.map_err(|e| e.to_string())?;
+    let mut conn = pool.acquire().await.map_err(db_error)?;
     end(&mut conn, id, "planned", "cancelled", None).await
 }
 
@@ -219,7 +220,7 @@ async fn end(
     .bind(from)
     .execute(conn)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if result.rows_affected() == 0 {
         return Err("批次狀態已改變，請重新整理".to_string());
     }
@@ -240,7 +241,7 @@ async fn deduct(
         .bind(stage)
         .execute(&mut *conn)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
     for item in items
         .iter()
         .filter(|i| i.stage == stage && i.quantity > 0.0)
@@ -271,7 +272,7 @@ async fn deduct(
         .bind(item.quantity)
         .execute(&mut *conn)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
     }
     Ok(())
 }

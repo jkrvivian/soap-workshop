@@ -3,6 +3,7 @@
 use sqlx::SqlitePool;
 
 use crate::models::customer::{Customer, SaveCustomerRequest};
+use crate::services::db_error::db_error;
 use crate::services::items::check_name;
 
 /// Includes archived customers. Only delivered orders count as owed.
@@ -25,7 +26,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Customer>, String> {
     )
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())
+    .map_err(db_error)
 }
 
 pub async fn save(
@@ -54,7 +55,7 @@ pub async fn save(
     }
     .execute(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if result.rows_affected() == 0 {
         return Err("查無此客戶".to_string());
     }
@@ -69,5 +70,5 @@ pub async fn set_archived(pool: &SqlitePool, id: i64, archived: bool) -> Result<
         .execute(pool)
         .await
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(db_error)
 }

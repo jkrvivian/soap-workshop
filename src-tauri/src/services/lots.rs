@@ -5,6 +5,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::models::movement::{NewMovement, Purchase};
 use crate::models::supplier::Lot;
+use crate::services::db_error::db_error;
 use crate::services::stock::{apply_movement, round};
 
 /// Lots with something left, the first to expire first.
@@ -20,12 +21,12 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Lot>, String> {
     )
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())
+    .map_err(db_error)
 }
 
 /// Throws away what is left of a lot, such as an expired one.
 pub async fn discard(pool: &SqlitePool, lot_id: i64) -> Result<(), String> {
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     let (material_id, remaining): (i64, f64) = sqlx::query_as(
         "SELECT material_id, qty_remaining FROM material_lots
          WHERE id = ? AND qty_remaining > 0",
@@ -33,7 +34,7 @@ pub async fn discard(pool: &SqlitePool, lot_id: i64) -> Result<(), String> {
     .bind(lot_id)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(db_error)?
     .ok_or("這批原料已經用完")?;
     apply_movement(
         &mut tx,
@@ -48,7 +49,7 @@ pub async fn discard(pool: &SqlitePool, lot_id: i64) -> Result<(), String> {
         },
     )
     .await?;
-    tx.commit().await.map_err(|e| e.to_string())
+    tx.commit().await.map_err(db_error)
 }
 
 /// Keeps lots and the average cost in step with a movement just logged.
@@ -70,7 +71,7 @@ pub async fn track(
             .bind(original)
             .fetch_optional(&mut *conn)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(db_error)?;
             match lot {
                 Some((_, received, remaining)) if remaining < received => {
                     return Err("這批原料已經使用過，無法復原進貨；請改用校準修正數量".to_string())
@@ -115,7 +116,7 @@ async fn add_lot(
     .execute(conn)
     .await
     .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(db_error)
 }
 
 /// Stock without a lot is the oldest, so it goes first. Then the lots, the
@@ -135,7 +136,7 @@ async fn consume(
     .bind(material_id)
     .fetch_all(&mut *conn)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
 
     let in_lots: f64 = lots.iter().map(|(_, remaining)| remaining).sum();
     let without_lot = round(old_stock - in_lots).max(0.0);
@@ -164,7 +165,7 @@ async fn take(
     .bind(lot_id)
     .execute(&mut *conn)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     sqlx::query("INSERT INTO lot_usage (log_id, lot_id, quantity) VALUES (?, ?, ?)")
         .bind(log_id)
         .bind(lot_id)
@@ -172,7 +173,7 @@ async fn take(
         .execute(conn)
         .await
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(db_error)
 }
 
 async fn give_back(conn: &mut SqliteConnection, original_log: i64) -> Result<(), String> {
@@ -184,7 +185,7 @@ async fn give_back(conn: &mut SqliteConnection, original_log: i64) -> Result<(),
     .execute(conn)
     .await
     .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(db_error)
 }
 
 /// Replays the history, leaving out undone movements. Stock of unknown cost
@@ -199,7 +200,7 @@ async fn update_average_cost(conn: &mut SqliteConnection, material_id: i64) -> R
     .bind(material_id)
     .fetch_all(&mut *conn)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
 
     let mut stock = 0.0_f64;
     let mut average: Option<f64> = None;
@@ -220,7 +221,7 @@ async fn update_average_cost(conn: &mut SqliteConnection, material_id: i64) -> R
         .execute(conn)
         .await
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(db_error)
 }
 
 #[cfg(test)]

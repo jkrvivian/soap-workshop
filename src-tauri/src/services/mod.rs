@@ -1,6 +1,7 @@
 pub mod backup;
 pub mod batches;
 pub mod customers;
+pub mod db_error;
 pub mod excel;
 pub mod items;
 pub mod lots;

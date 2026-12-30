@@ -2,6 +2,8 @@
 
 use sqlx::SqlitePool;
 
+use crate::services::db_error::db_error;
+
 /// A second place for automatic backups, such as a USB or OneDrive folder.
 pub const BACKUP_FOLDER: &str = "backup_folder";
 
@@ -10,7 +12,7 @@ pub async fn get(pool: &SqlitePool, key: &str) -> Result<Option<String>, String>
         .bind(key)
         .fetch_optional(pool)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(db_error)
 }
 
 /// `None` removes the setting.
@@ -27,5 +29,5 @@ pub async fn set(pool: &SqlitePool, key: &str, value: Option<&str>) -> Result<()
     .execute(pool)
     .await
     .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(db_error)
 }

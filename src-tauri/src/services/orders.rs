@@ -8,6 +8,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::models::movement::NewMovement;
 use crate::models::order::{NewPayment, Order, OrderItem, Payment, SaveOrderRequest};
+use crate::services::db_error::db_error;
 use crate::services::stock::{apply_movement, reverse};
 
 pub async fn list(pool: &SqlitePool) -> Result<Vec<Order>, String> {
@@ -25,16 +26,16 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Order>, String> {
     )
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     let items: Vec<OrderItem> = sqlx::query_as("SELECT * FROM sales_items ORDER BY id")
         .fetch_all(pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
     let payments: Vec<Payment> =
         sqlx::query_as("SELECT * FROM payments WHERE voided_at IS NULL ORDER BY paid_on, id")
             .fetch_all(pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(db_error)?;
 
     let index: HashMap<i64, usize> = orders.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
     for item in items {
@@ -63,7 +64,7 @@ async fn amounts(conn: &mut SqliteConnection, order_id: i64) -> Result<(i64, i64
     .bind(order_id)
     .fetch_one(conn)
     .await
-    .map_err(|e| e.to_string())
+    .map_err(db_error)
 }
 
 /// Creates an order, or changes one that is still open. With `delivered_on`
@@ -86,7 +87,7 @@ pub async fn save(
         return Err("價格不可為負數".to_string());
     }
 
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     let result = match id {
         Some(id) => sqlx::query(
             "UPDATE sales_orders SET customer_id = ?, order_date = ?, channel = ?, note = ?
@@ -109,7 +110,7 @@ pub async fn save(
     }
     .execute(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if result.rows_affected() == 0 {
         return Err("只能修改尚未交貨的訂單".to_string());
     }
@@ -119,7 +120,7 @@ pub async fn save(
         .bind(id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
     for item in &req.items {
         let added = sqlx::query(
             "INSERT INTO sales_items (order_id, product_id, product_name, quantity, unit_price)
@@ -131,7 +132,7 @@ pub async fn save(
         .bind(item.product_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
         if added.rows_affected() == 0 {
             return Err("查無此產品，可能已被刪除".to_string());
         }
@@ -143,7 +144,7 @@ pub async fn save(
     if let Some(day) = delivered_on {
         deliver_in(&mut tx, id, day, today).await?;
     }
-    tx.commit().await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(db_error)?;
     Ok(id)
 }
 
@@ -154,9 +155,9 @@ pub async fn deliver(
     delivered_on: NaiveDate,
     today: NaiveDate,
 ) -> Result<(), String> {
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     deliver_in(&mut tx, id, delivered_on, today).await?;
-    tx.commit().await.map_err(|e| e.to_string())
+    tx.commit().await.map_err(db_error)
 }
 
 async fn deliver_in(
@@ -174,7 +175,7 @@ async fn deliver_in(
     .bind(id)
     .execute(&mut *conn)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if result.rows_affected() == 0 {
         return Err("訂單已交貨或取消，請重新整理".to_string());
     }
@@ -183,7 +184,7 @@ async fn deliver_in(
             .bind(id)
             .fetch_all(&mut *conn)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(db_error)?;
     for (product_id, quantity) in items {
         apply_movement(
             conn,
@@ -205,7 +206,7 @@ async fn deliver_in(
 /// Puts delivered products back with reversing movements. The order stays
 /// visible, and money already received shows as a refund to make.
 pub async fn cancel(pool: &SqlitePool, id: i64) -> Result<(), String> {
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     let result = sqlx::query(
         "UPDATE sales_orders SET status = 'cancelled', cancelled_at = ?
          WHERE id = ? AND status != 'cancelled'",
@@ -214,7 +215,7 @@ pub async fn cancel(pool: &SqlitePool, id: i64) -> Result<(), String> {
     .bind(id)
     .execute(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if result.rows_affected() == 0 {
         return Err("訂單已取消，請重新整理".to_string());
     }
@@ -224,11 +225,11 @@ pub async fn cancel(pool: &SqlitePool, id: i64) -> Result<(), String> {
     .bind(id)
     .fetch_all(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     for movement in movements {
         reverse(&mut tx, movement, "取消訂單").await?;
     }
-    tx.commit().await.map_err(|e| e.to_string())
+    tx.commit().await.map_err(db_error)
 }
 
 /// Records a payment, or a refund when the order is cancelled. The amount is
@@ -242,7 +243,7 @@ pub async fn add_payment(
     if req.amount < 1 {
         return Err("金額必須大於 0".to_string());
     }
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     let id = sqlx::query(
         "INSERT INTO payments (order_id, paid_on, amount, method, note, created_at)
          SELECT id, ?, CASE status WHEN 'cancelled' THEN -1 ELSE 1 END * ?, ?, ?, ?
@@ -256,17 +257,17 @@ pub async fn add_payment(
     .bind(req.order_id)
     .execute(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(db_error)?;
     if id.rows_affected() == 0 {
         return Err("查無此訂單".to_string());
     }
     check_paid(&mut tx, req.order_id).await?;
-    tx.commit().await.map_err(|e| e.to_string())
+    tx.commit().await.map_err(db_error)
 }
 
 /// Takes back a payment that was entered by mistake.
 pub async fn void_payment(pool: &SqlitePool, id: i64) -> Result<(), String> {
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(db_error)?;
     let order_id: i64 = sqlx::query_scalar(
         "UPDATE payments SET voided_at = ? WHERE id = ? AND voided_at IS NULL RETURNING order_id",
     )
@@ -274,10 +275,10 @@ pub async fn void_payment(pool: &SqlitePool, id: i64) -> Result<(), String> {
     .bind(id)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(db_error)?
     .ok_or("這筆收款已刪除，請重新整理")?;
     check_paid(&mut tx, order_id).await?;
-    tx.commit().await.map_err(|e| e.to_string())
+    tx.commit().await.map_err(db_error)
 }
 
 async fn check_paid(conn: &mut SqliteConnection, order_id: i64) -> Result<(), String> {

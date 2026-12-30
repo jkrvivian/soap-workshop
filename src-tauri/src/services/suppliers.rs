@@ -3,13 +3,14 @@
 use sqlx::SqlitePool;
 
 use crate::models::supplier::{SaveSupplierRequest, Supplier};
+use crate::services::db_error::db_error;
 use crate::services::items::check_name;
 
 pub async fn list(pool: &SqlitePool) -> Result<Vec<Supplier>, String> {
     sqlx::query_as("SELECT * FROM suppliers ORDER BY name")
         .fetch_all(pool)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(db_error)
 }
 
 pub async fn save(
@@ -36,7 +37,7 @@ pub async fn save(
         Some(id) => query.bind(id),
         None => query,
     };
-    let result = query.execute(pool).await.map_err(|e| e.to_string())?;
+    let result = query.execute(pool).await.map_err(db_error)?;
     if result.rows_affected() == 0 {
         return Err("查無此供應商".to_string());
     }
@@ -50,5 +51,5 @@ pub async fn set_archived(pool: &SqlitePool, id: i64, archived: bool) -> Result<
         .execute(pool)
         .await
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(db_error)
 }

@@ -6,6 +6,7 @@ use sqlx::SqlitePool;
 
 use crate::models::material::Material;
 use crate::models::product::Product;
+use crate::services::db_error::db_error;
 use crate::services::{batches, items, lots, orders, stock};
 
 enum Cell {
@@ -140,7 +141,7 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
     let materials: Vec<Material> = sqlx::query_as(items::SELECT_MATERIALS)
         .fetch_all(pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
     add_sheet(
         &mut workbook,
         "原料",
@@ -178,7 +179,7 @@ pub async fn export(pool: &SqlitePool) -> Result<Workbook, String> {
     let products: Vec<Product> = sqlx::query_as(items::SELECT_PRODUCTS)
         .fetch_all(pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(db_error)?;
     add_sheet(
         &mut workbook,
         "產品",
