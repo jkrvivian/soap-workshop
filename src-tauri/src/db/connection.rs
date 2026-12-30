@@ -6,7 +6,7 @@ use sqlx::{
 };
 use tauri::Manager;
 
-pub fn database_path(app: &tauri::AppHandle) -> anyhow::Result<PathBuf> {
+pub fn database_path(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
     Ok(app.path().app_data_dir()?.join("soap.db"))
 }
 
